@@ -79,6 +79,30 @@ def prepare_directory(directory, user_id):
     return root
 
 
+def prepare_live_directory(directory, user_id):
+    """Create a clean runtime config without seeding synthetic demo records."""
+    root = Path(directory).resolve()
+    user_ids = parse_admin_ids(user_id)
+    root.mkdir(parents=True, exist_ok=True)
+    marker = root / ".tenderbot-live"
+    if any(root.iterdir()) and not marker.is_file():
+        raise ValueError("Каталог данных не принадлежит live-режиму")
+    marker.write_text("live feed only", encoding="utf-8")
+    cfg = {
+        "demo_mode": False,
+        "users": {str(uid): "admin" for uid in user_ids},
+        "schedule": {"mode": "daily", "hour": 9, "minute": 0,
+                     "weekdays": [1, 4], "recipients": user_ids},
+        "filters": {"keywords": [], "exclude": [], "min_hours": 0},
+        "company": {"margin": 0.15, "regions": [], "work_types": [],
+                    "attachment_hosts": []},
+        "sources": {},
+    }
+    configure_runtime(cfg, user_ids)
+    write_json(root / "config.json", cfg)
+    return root
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--directory", required=True, help="Новый пустой каталог демо")

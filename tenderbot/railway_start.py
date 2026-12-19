@@ -11,6 +11,8 @@ def mode():
     if os.environ.get("BOT_CONFIG") and os.environ.get("TELEGRAM_BOT_TOKEN"):
         return "configured"
     if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_ADMIN_ID"):
+        if os.environ.get("BIDZAAR_FEED_URL", "").strip():
+            return "telegram-live"
         return "telegram-demo"
     return "preview"
 
@@ -55,15 +57,22 @@ def main():
         # The public page contains only bundled synthetic data.
         serve()
         return
-    if selected == "telegram-demo":
-        from .demo_telegram import configure_runtime, parse_admin_ids, prepare_directory, write_json
+    if selected in ("telegram-demo", "telegram-live"):
+        from .demo_telegram import configure_runtime, parse_admin_ids, prepare_directory, prepare_live_directory, write_json
         admin_ids = parse_admin_ids(os.environ["TELEGRAM_ADMIN_ID"])
         base = Path(os.environ.get("BOT_DATA_DIR", "/app/data")).resolve()
-        root = base / "telegram-demo"
-        if not root.exists() or not any(root.iterdir()):
-            prepare_directory(root, admin_ids)
-        elif not (root / ".tenderbot-demo").is_file():
-            raise SystemExit("Каталог данных не принадлежит демо")
+        if selected == "telegram-live":
+            root = base / "telegram-live"
+            if not root.exists() or not any(root.iterdir()):
+                prepare_live_directory(root, admin_ids)
+            elif not (root / ".tenderbot-live").is_file():
+                raise SystemExit("Каталог данных не принадлежит live-режиму")
+        else:
+            root = base / "telegram-demo"
+            if not root.exists() or not any(root.iterdir()):
+                prepare_directory(root, admin_ids)
+            elif not (root / ".tenderbot-demo").is_file():
+                raise SystemExit("Каталог данных не принадлежит демо")
         cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
         configure_runtime(cfg, admin_ids)
         write_json(root / "config.json", cfg)

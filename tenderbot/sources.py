@@ -4,12 +4,15 @@ import email
 from email import policy
 import imaplib
 import json
+import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 import httpx
 from .core import now
+
+log = logging.getLogger("tenderbot")
 
 
 def secret(name, required=True):
@@ -249,10 +252,12 @@ async def check_source(store, name, cfg, notify_admin=None, company=None, vault=
                     files = await save_attachments(vault, tid, record, hosts)
                     store.set_setting(f"files:{tid}", files)
         store.health(name)
+        log.info("Источник %s обновлён, записей: %d", name, len(records))
         return True
     except Exception as exc:
         # Error types are safe to log. URLs and response bodies may contain secrets.
         error = type(exc).__name__
+        log.warning("Источник %s не обновлён: %s", name, error)
         store.health(name, error)
         row = next(r for r in store.health_rows() if r["source"] == name)
         if row["failures"] == 3 and notify_admin:

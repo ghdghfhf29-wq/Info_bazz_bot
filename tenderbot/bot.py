@@ -1,718 +1,208 @@
-import asyncio
-import json
-import logging
-import os
-from pathlib import Path
-from datetime import timedelta
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
-from .core import now, MSK, parse_time, matches
-from .store import Store
-from .documents import Vault, within, requirement_candidates
-from .sources import check_source
-from .workflow import (card_text, set_price, approve_price, save_requirements, requirements_for,
-                       reminders, save_attachments, win_chance, assess_card, risk_report, market_range, historical_chance, check_price_spec, review_fingerprint)
+´-H4-4-t/4/‹t-ô,4.´`ô/ô.´`È‹™\WÛX\šİ\R[›[™RÙ^X›Ø\™X\šİ\
+›İÜÊJBˆ[YˆXİ[ÛˆOH™›İÈˆ[™[Š\ÊHOHÎ‚ˆ]ØZ]Ù[‹™[[×Ù›İÊÛÛ^˜›İZY[
+\ÖÌ—JJBˆ[YˆXİ[ÛˆOHš[\Ü‚ˆYHÙ[‹š[\ÜÙ[[ÊZY
+Bˆ]ØZ]Ù[‹œÙ[™ØØ\™
+ÛÛ^˜›İZYY
+Bˆ[YˆXİ[ÛˆOHœ™YÚ\İ\ˆ‚ˆY[HÙ[‹œ™YÚ\İ\—Ù[[ÊZY
+Bˆ]ØZ]ÛÛ^˜›İœÙ[™ÛY\ÜØYÙJZYˆ´%4-t/4/‹t-4/´.´`ô/4-t/t`ˆ4-ô,4`4-t,ô.4`t`´`4.4`4/´,´,4/H0­ÈŞÚY[HŠBˆ[YˆXİ[ÛˆOHœ[ˆˆ[™[Š\ÊHOH‚ˆÛYYH\ÖÌ—K[
+\ÖÌ×JBˆYˆÛY›İ[ˆÈ˜Ø\™‹œØ[\H‹œ™]šY]È‹œšXÙH‹˜\›İ™H‹œ™\\™H‹œ™XYH‹™[[ÜXÚÈŸN‚ˆ˜Z\ÙH˜[YQ\œ›ÜŠ´'t-t.4-ô,´-t`t`´/tbô.H4b4,4,ÈŠBˆYˆ›İÙ[‹œİÜ™K[™\ŠY
+VÈ™]H—K™Ù]
+™[[ÈŠN‚ˆ˜Z\ÙH˜[YQ\œ›ÜŠ´&´,4`4`´/´aô.´,4/t-H4/´`´/t/´`t.4`´`tcÈ4.ˆ4-4-t/4/ˆŠBˆ]ØZ]Ù[‹˜ÛÛ[X[™
+\]KÛÛ^ÛÛ[X[™Ûİ™\œšYOXÛY\™Ü×Ûİ™\œšYOVÜİŠY
+WJBˆYˆÛYOHœ™XYHˆ[™Ù[‹œİÜ™K[™\ŠY
+VÈœİ]\È—HOH´&´/´/4/ô.ô-t.´`ˆ4,ô/´`´/´,ˆ‚ˆ]ØZ]ÛÛ^˜›İœÙ[™ÛY\ÜØYÙJZY´&´/´/4/ô.ô-t.´`ˆ4,ô/´`´/´,ˆ‹™\WÛX\šİ\R[›[™RÙ^X›Ø\™X\šİ\
+ÂˆÒ[›[™RÙ^X›Ø\™]ÛŠ´(t.´,4aô,4`´c4-4-t/4/ˆ’T‹Ø[˜XÚ×Ù]OYˆ™[[Îœ[™[[ÜXÚÎİYHŠWKˆÒ[›[™RÙ^X›Ø\™]ÛŠ´*4,4,ô.4-ô,4cô,´.´.‹Ø[˜XÚ×Ù]OYˆ™[[Î™›İÎİYHŠWWJJBˆ^Ù\
+˜[YQ\œ›Ü‹Ù^Q\œ›Ü‹ÔÑ\œ›Ü‹\Q\œ›ÜŠH\È^Î‚ˆ]ØZ]ÛÛ^˜›İœÙ[™ÛY\ÜØYÙJZY´'t-H4`ô-4,4.ô/´`tc4,´bô/ô/´.ô/t.4`´c4b4,4,Ëˆˆ
+ÈİŠ^ÊVÎŒLJB‚ˆYˆØİ[Y[×İ^
+Ù[‹
+N‚ˆHÈ™]H—BˆYˆ™Ù]
+™[[ÈŠN‚ˆ[™\ÈHÙˆ¼'äá4%4-t/4/‹t-4/´.´`ô/4-t/t`´bÈŞİÉÚY	×_H‹ˆ‹ÜØ[\HİÉÚY	×_H8 %4`´-t.´`t`ˆ4.4-ô,´-tbt-t/t.4cÈ—BˆYˆÈœİ]\È—H[ˆ
+´&´/´/4/ô.ô-t.´`ˆ4,ô/´`´/´,ˆ‹´'ô/´-4,4/t/ˆŠN‚ˆ[™\Ë˜\[™
+ˆ‹Ù[[ÜXÚÈİÉÚY	×_H8 %4`t.´,4aô,4`´c4-4-t/4/‹t.´/´/4/ô.ô-t.´`ˆŠBˆ™]\›ˆ—ˆ‹š›Ú[Š[™\ÊBˆ[™\ÈHÙˆ´%4/´.´`ô/4-t/t`´bÈŞİÉÚY	×_H—Bˆ›Üˆš[H[ˆ™Ù]
+˜]XÚY[È‹×JN‚ˆYˆ\Ú[œİ[˜ÙJš[KXİ
+N‚ˆ[™\Ë˜\[™
+ˆÙš[K™Ù]
+	Û˜[YIË	ô)4,4.t.ÉÊ_H0­ÈÙš[K™Ù]
+	İ\›	Ë	ô`´`4-t,t`ô-t`´`tcÈ4-4/´`t`´`ô/ÉÊ_HŠBˆ[ÙN‚ˆ[™\Ë˜\[™
+İŠš[JJBˆYˆ[Š[™\ÊHOHN‚ˆ[™\Ë˜\[™
+´`´`4-t,t`ô-t`´`tcÈ4-4/´`t`´`ô/ÈŠBˆ[™\Ë™^[™
+İŠ–È\›—JH›Üˆˆ[ˆ™Ù]
+œÛİ\˜ÙWÜ™XÛÜ™È‹ßJK˜[Y\Ê
+JBˆ™]\›ˆ—ˆ‹š›Ú[Š[™\ÊB‚ˆ\Ş[˜ÈYˆ[˜ÛÛZ[™ÊÙ[‹\]KÛÛ^
+N‚ˆ[\Ü™BˆYˆ›İ]ØZ]Ù[‹˜]]Üš^™J\]KÛÜšÈŠN‚ˆ™]\›‚ˆ^H\]K™Y™™Xİ]™WÛY\ÜØYÙK^Üˆˆ‚ˆ\›ÈH\İ
+Xİ™œ›ÛZÙ^\Ê™K™š[™[
+ˆšÎ‹ËÖ×—Ï—JÈ‹^
+JJBˆ›Üˆ\›[ˆ\›Î‚ˆœ›ÛHœÛİ\˜Ù\È[\Ü×İ\›ˆN‚ˆ×İ\›
+\›
+Bˆ^Ù\˜[YQ\œ›Ü‚ˆÛÛ[YBˆÚ]Ù[‹œİÜ™K™Š
+H\È‚ˆİ\ˆH‹™^Xİ]J’S”ÑT•S•È[˜›Ş
+XİÜ‹^\›Ü™X]Y
+HSQTÈ
+ËËËÊH‹ˆ
+\]K™Y™™Xİ]™Wİ\Ù\‹šY^ÎŒLŒK\››İÊ
+Kš\ÛÙ›Ü›X]
 
-log = logging.getLogger("tenderbot")
-ROLES = {
-    "admin": {"read", "work", "review", "approve", "sign", "admin"},
-    "specialist": {"read", "work", "review"},
-    "approver": {"read", "approve"},
-    "signer": {"read", "sign"},
-    "viewer": {"read"}
-}
+JJBˆY[Hİ\‹›\İ›İÚYˆ]ØZ]\]K™Y™™Xİ]™WÛY\ÜØYÙKœ™\Wİ^
+ˆ´'t,4/ô`4/´,´-t`4.´-HŞÚY[Kˆ4&4/4/ô/´`4`ˆØXØÙ\ÚY[H4/t/´/4-t`ô/ô`4/´a´-t-4`ô`4bÈŠB‚ˆ\Ş[˜ÈYˆØ[˜XÚÊÙ[‹\]KÛÛ^
+N‚ˆHH\]K˜Ø[˜XÚ×Ü]Y\BˆN‚ˆXİ[Û‹˜]ÈHK™]KœÜ]
+ˆŠBˆYH[
+˜]ÊBˆYˆXİ[Ûˆ›İ[ˆÈ™ØÜÈ‹ÛÜšÈ‹œÚÚ\‹›[šÈ‹šY]ÈŸN‚ˆ™]\›‚ˆYˆ›İ]ØZ]Ù[‹˜]]Üš^™J\]KÛÜšÈˆYˆXİ[Ûˆ[ˆ
+ÛÜšÈ‹œÚÚ\ŠH[ÙHœ™XY‹Xİ[ÛŠN‚ˆ™]\›‚ˆ]ØZ]K˜[œİÙ\Š
+BˆZYH\]K™Y™™Xİ]™Wİ\Ù\‹šYˆHÙ[‹œİÜ™K[™\ŠY
+BˆYˆXİ[ÛˆOHšY]È‚ˆ]ØZ]Ù[‹œÙ[™ØØ\™
+ÛÛ^˜›İZYY
+Bˆ[YˆXİ[ÛˆOHÛÜšÈ‚ˆÙ[‹œİÜ™K˜[œÚ][ÛŠY´$ˆ4`4,4,t/´`´-H‹ZY
+Bˆ]ØZ]ÛÛ^˜›İœÙ[™ÛY\ÜØYÙJZYˆ´(´-t/t-4-t`ŞİYH4,ˆ4`4,4,t/´`´-Kˆ4%4/´.´`ô/4-t/t`´bÈ4.4`´`4-t,t/´,´,4/t.4cÈ4/ô/´-4,ô/´`´/´,´c4`´-H4aô-t`4-t-ÈÜØØ[ˆİYHŠBˆ[YˆXİ[ÛˆOHœÚÚ\‚ˆ]ØZ]ÛÛ^˜›İœÙ[™ÛY\ÜØYÙJZYˆ´(ô.´,4-´.4`´-H4/ô`4.4aô.4/t`È4.´/´/4,4/t-4/´.HÜÚÚ\İYH4/ô`4.4aô.4/t,ŠBˆ[YˆXİ[ÛˆOH™ØÜÈ‚ˆ]ØZ]Ù[‹œÙ[™İ^
+ÛÛ^˜›İZYÙ[‹™Øİ[Y[×İ^
+
+JBˆ[YˆÈ™]H—K™Ù]
+™[[ÈŠN‚ˆ]ØZ]ÛÛ^˜›İœÙ[™ÛY\ÜØYÙJZYˆ´+t`´/ˆ4,´bô/4bôb4.ô-t/t/t,4cÈ4/ô`4/´a´-t-4`ô`4,ˆ4&4-ô,´-tbt-t/t.4-HÜØ[\HİYHŠBˆ[ÙN‚ˆ]ØZ]Ù[‹œÙ[™İ^
+ÛÛ^˜›İZY—ˆ‹š›Ú[Š–È\›—H›Üˆˆ[ˆÈ™]H—VÈœÛİ\˜ÙWÜ™XÛÜ™È—K˜[Y\Ê
+JJBˆ^Ù\
+˜[YQ\œ›Ü‹Ù^Q\œ›ÜŠN‚ˆ™]\›‚‚ˆ\Ş[˜ÈYˆÛÜÛİ\˜Ù\ÊÙ[‹ÛÛ^
+N‚ˆYˆÙ[‹œÛİ\˜ÙWÛØÚË›ØÚÙY
 
+N‚ˆ™]\›‚ˆ\Ş[˜ÈÚ]Ù[‹œÛİ\˜ÙWÛØÚÎ‚ˆ\Ş[˜ÈYˆYZ[œÊY\ÜØYÙJN‚ˆ›ÜˆZY›ÛH[ˆ
+Ù[‹˜ÛÛ™šYÊ\Ù\œÈŠHÜˆßJKš][\Ê
+N‚ˆYˆ›ÛHOH˜YZ[ˆ‚ˆN‚ˆ]ØZ]ÛÛ^˜›İœÙ[™ÛY\ÜØYÙJ[
+ZY
+KY\ÜØYÙJBˆ^Ù\^Ù\[Û‚ˆÙËØ\›š[™Ê´'t-H4`ô-4,4.ô/´`tc4`ô,´-t-4/´/4.4`´c4,4-4/4.4/t.4`t`´`4,4`´/´`4,ŠB‚ˆ\Ş[˜ÈYˆÛ
+˜[YKÙ™ÊN‚ˆÙ^HHˆœÛİ\˜ÙWÛ™^Û˜[Y_H‚ˆYHHÙ[‹œİÜ™KœÙ][™ÊÙ^JBˆYˆYH[™›İÊ
+H\œÙWİ[YJYJN‚ˆ™]\›‚ˆ[\˜[HX^
+K[
+Ù™Ë™Ù]
+š[\˜[ÛZ[]\È‹Œ
+JKˆ[
+Ù™Ë™Ù]
+›Z[š[][WÚ[\˜[ÛZ[]\È‹JJJBˆÈ\œÚ\İ™Y›Ü™HØ[[™ÈHÛİ\˜ÙHÛÈH™\İ\™\ÜXİÈH[\˜[‚ˆÙ[‹œİÜ™KœÙ]ÜÙ][™ÊÙ^K
+›İÊ
+H
+È[YY[JZ[]\ÏZ[\˜[
+JKš\ÛÙ›Ü›X]
 
-class Service:
-    def __init__(self):
-        cfg_path = Path(os.environ.get("BOT_CONFIG", "config/local.json"))
-        self.cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-        self.store = Store(os.environ.get("BOT_DB", "data/bot.sqlite"))
-        self.vault = Vault(self.store, os.environ.get("BOT_VAULT", "data/vault"))
-        self.source_lock = asyncio.Lock()
-        self.lock = asyncio.Lock()
+JBˆÚÈH]ØZ]ÚXÚ×ÜÛİ\˜ÙJÙ[‹œİÜ™K˜[YKÙ™ËYZ[œËÙ[‹˜ÛÛ™šYÊ˜ÛÛ\[HŠKÙ[‹˜][
+Bˆ[^HH[\˜[ˆYˆ›İÚÎ‚ˆ›İÈH™^
 
-    def config(self, key):
-        return self.store.setting("config:" + key, self.cfg.get(key))
+ˆ›Üˆˆ[ˆÙ[‹œİÜ™KšX[Ü›İÜÊ
+HYˆ–ÈœÛİ\˜ÙH—HOH˜[YJKßJBˆ[^HHX^
+[
+Ù™Ë™Ù]
+›Z[š[][WÚ[\˜[ÛZ[]\È‹JJKˆZ[Š[\˜[ˆ
+ŠˆZ[Š›İË™Ù]
+™˜Z[\™\È‹JKL
+JJBˆÙ[‹œİÜ™KœÙ]ÜÙ][™ÊÙ^K
+›İÊ
+H
+È[YY[JZ[]\ÏY[^JJKš\ÛÙ›Ü›X]
 
-    def allowed(self, uid, permission):
-        role = (self.config("users") or {}).get(str(uid))
-        return permission in ROLES.get(role, set())
+JB‚ˆ]ØZ]\Ş[˜Ú[Ë™Ø]\Š
+ŠÛ
+˜[YKÙ™ÊH›Üˆ˜[YKÙ™È[ˆ
+Ù[‹˜ÛÛ™šYÊœÛİ\˜Ù\ÈŠHÜˆßJKš][\Ê
+BˆYˆÙ™Ë™Ù]
+™[˜X›YŠJK™]\›—Ù^Ù\[ÛœÏQ˜[ÙJB‚ˆ\Ş[˜ÈYˆXÚÊÙ[‹ÛÛ^
+N‚ˆYˆÙ[‹›ØÚË›ØÚÙY
 
-    def load_json(self, path):
-        return json.loads(within(self.vault.root, path).read_text(encoding="utf-8"))
+N‚ˆ™]\›‚ˆ\Ş[˜ÈÚ]Ù[‹›ØÚÎ‚ˆ›İHÛÛ^˜›İˆ\Ş[˜ÈYˆYZ[œÊY\ÜØYÙJN‚ˆ›ÜˆZY›ÛH[ˆ
+Ù[‹˜ÛÛ™šYÊ\Ù\œÈŠHÜˆßJKš][\Ê
+N‚ˆYˆ›ÛHOH˜YZ[ˆ‚ˆN‚ˆ]ØZ]›İœÙ[™ÛY\ÜØYÙJ[
+ZY
+KY\ÜØYÙJBˆ^Ù\^Ù\[Û‚ˆÙËØ\›š[™Ê´'t-H4`ô-4,4.ô/´`tc4`ô,´-t-4/´/4.4`´c4,4-4/4.4/t.4`t`´`4,4`´/´`4,ŠBˆ™[Z[™\œÊÙ[‹œİÜ™JBˆœ›ÛH]][YH[\Ü]BˆÙ^HH›İÊ
+K˜\İ[Y^›Û™JTÒÊK™]J
+Bˆ›ÜˆØÈ[ˆÙ[‹˜][™Øİ[Y[Ê
+N‚ˆYˆ›İØË™Ù]
+™^\™\ÈŠN‚ˆÛÛ[YBˆ^\ÈH
+]K™œ›ÛZ\ÛÙ›Ü›X]
+ØÖÈ™^\™\È—JHHÙ^JK™^\ÂˆYˆ^\ÈˆÌ‚ˆÛÛ[YBˆ›ÜˆZY›ÛH[ˆ
+Ù[‹˜ÛÛ™šYÊ\Ù\œÈŠHÜˆßJKš][\Ê
+N‚ˆYˆ›ÛHOH˜YZ[ˆˆÜˆ›İÙ[‹˜][˜Ø[—ØXØÙ\ÜÊØÖÈšY—KZY›ÛJN‚ˆÛÛ[YBˆÙ^HHˆ™ØËY^\NÙØÖÉÚY	×_NİZYNİÙ^Kš\ÛÙ›Ü›X]
 
-    def spec(self, tid):
-        return self.load_json(f"requests/{tid}.json")
+_H‚ˆÚ]Ù[‹œİÜ™K™Š
+H\È‚ˆÙ[H‹™^Xİ]J”ÑSPÕH”“ÓHØÚY[YÒT‘HÙ^OOÈ‹
+Ù^K
+JK™™]ÚÛ™J
+BˆYˆ›İÙ[‚ˆN‚ˆ]ØZ]›İœÙ[™ÛY\ÜØYÙJ[
+ZY
+Kˆ´%4/´.´`ô/4-t/t`ˆŞÙØÖÉÚY	×_Nˆ4`t`4/´.ˆ4-4/ˆÙØÖÉÙ^\™\É×_HŠBˆÙ[‹œİÜ™K›Û˜ÙJÙ^JBˆ^Ù\^Ù\[Û‚ˆÙËØ\›š[™Ê´'´b4.4,t.´,4`ô,´-t-4/´/4.ô-t/t.4cÈ4/ˆ4`t`4/´.´-H4-4/´.´`ô/4-t/t`´,ŠBˆØÚY[HHÙ[‹˜ÛÛ™šYÊœØÚY[HŠHÜˆßBˆØØ[H›İÊ
+K˜\İ[Y^›Û™JTÒÊBˆZ[HHØÚY[K™Ù]
+›[ÙH‹™Z[HŠHOH™Z[H‚ˆ[YÚX›HHZ[HÜˆØØ[ÙYZÙ^J
+H[ˆØÚY[K™Ù]
+ÙYZÙ^\È‹ÌKJBˆYHH[YÚX›H[™
+ØØ[šİ\‹ØØ[›Z[]JHH
+ØÚY[K™Ù]
+šİ\ˆ‹JKØÚY[K™Ù]
+›Z[]H‹
+JBˆ\š[ÙHØØ[™]J
+Kš\ÛÙ›Ü›X]
 
-    async def authorize(self, update, permission):
-        uid = update.effective_user.id if update.effective_user else None
-        # Restrict all interactions to private chats.
-        if not update.effective_chat or update.effective_chat.type != "private" or not self.allowed(uid, permission):
-            if update.callback_query:
-                await update.callback_query.answer("ĞĞµÑ‚ Ğ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ°", show_alert=True)
-            elif update.effective_message:
-                await update.effective_message.reply_text("ĞĞµÑ‚ Ğ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ°")
-            return False
-        return True
+Bˆ™XÚ\Y[ÈHÙ]
+ØÚY[K™Ù]
+œ™XÚ\Y[È‹×JJBˆÚ]Ù[‹œİÜ™K™Š
+H\È‚ˆİÛ™\œÈHÜ–ÌH›Üˆˆ[ˆ‹™^Xİ]J”ÑSPÕTÕSÕİÛ™\ˆ”“ÓH[™\œÈÒT‘HİÛ™\ˆTÈ“Õ•SS‘İ]\ÈSˆ
+	ô$ˆ4`4,4,t/´`´-IË	ô't`ô-´/tbÈ4-4,4/t/tbô-IË	ô't,4`t/´,ô.ô,4`t/´,´,4/t.4.	Ë	ô&´/´/4/ô.ô-t.´`ˆ4,ô/´`´/´,‰ÊHŠ_Bˆ›ÜˆZY[ˆ™XÚ\Y[ÈİÛ™\œÎ‚ˆYˆ›İÙ[‹˜[İÙY
+ZYœ™XYŠN‚ˆÛÛ[YBˆN‚ˆ]™[ÈHÙ[‹œİÜ™K™]™[ÊZY
+Bˆİ[[X\HH×Bˆ›ÜˆH[ˆ]™[Î‚ˆØ\™HœÛÛ‹›ØYÊVÈ™]H—JBˆ\™Ù[H˜[ÙBˆXY[™HH\œÙWİ[YJØ\™™Ù]
+™XY[™HŠJBˆYˆXY[™N‚ˆ\™Ù[H
+XY[™K[›İÊ
+JKİ[ÜÙXÛÛ™Ê
+H
+ŒÍŒˆYˆVÈšÚ[™—HOH´'t/´,´bô.H‚ˆYˆZY›İ[ˆ™XÚ\Y[Î‚ˆÛÛ[YBˆYˆ›İX]Ú\ÊØ\™Ù[‹˜ÛÛ™šYÊ™š[\œÈŠHÜˆßJN‚ˆÙ[‹œİÜ™K™[]™\™Y
+VÈšY—KZY
+Bˆ[Yˆ\™Ù[‚ˆ]ØZ]Ù[‹œÙ[™ØØ\™
+›İZYVÈ[™\—ÚY—JBˆÙ[‹œİÜ™K™[]™\™Y
+VÈšY—KZY
+Bˆ[YˆYN‚ˆİ[[X\K˜\[™
+JBˆ[YˆVÈœİ]\È—H[ˆ
+´$ˆ4`4,4,t/´`´-H‹´'t`ô-´/tbÈ4-4,4/t/tbô-H‹´'t,4`t/´,ô.ô,4`t/´,´,4/t.4.‹´&´/´/4/ô.ô-t.´`ˆ4,ô/´`´/´,ˆŠN‚ˆYˆZY›İ[ˆ™XÚ\Y[È[™VÈ›İÛ™\ˆ—HOHZY‚ˆÛÛ[YBˆšY[ÈHœÛÛ‹›ØYÊVÈœ^[ØY—JK™Ù]
+˜Ú[™ÙYÙšY[È‹×JBˆ]Z[H‹‹š›Ú[ŠšY[ÊHÜˆˆ‚ˆ]ØZ]Ù[‹œÙ[™İ^
+›İZYˆÙVÉÚÚ[™	×_H0­ÈŞÙVÉİ[™\—ÚY	×_WØØ\™Éİ]I×_WÙ]Z[W‹ØÚ[™Ù\ÈÙVÉİ[™\—ÚY	×_HŠBˆÙ[‹œİÜ™K™[]™\™Y
+VÈšY—KZY
+Bˆ[ÙN‚ˆÙ[‹œİÜ™K™[]™\™Y
+VÈšY—KZY
+BˆÙ^HHˆ™YÙ\İİZYNÜ\š[ÙH‚ˆÚ]Ù[‹œİÜ™K™Š
+H\È‚ˆÙ[H‹™^Xİ]J”ÑSPÕH”“ÓHØÚY[YÒT‘HÙ^OOÈ‹
+Ù^K
+JK™™]ÚÛ™J
+BˆYˆZY[ˆ™XÚ\Y[È[™YH[™›İÙ[‚ˆİ[HHÜ–ÈœÛİ\˜ÙH—H›Üˆˆ[ˆÙ[‹œİÜ™KšX[Ü›İÜÊ
+HYˆ–È™\œ›Üˆ—WBˆ^H´'ô/´-4,t/´`4.´,4`´-t/t-4-t`4/´,—ˆˆ
+È
+—ˆ‹š›Ú[ŠˆˆŞÙVÉİ[™\—ÚY	×_HÚœÛÛ‹›ØYÊVÉÙ]I×JVÉİ]I×_Hˆ›ÜˆH[ˆİ[[X\JHÜˆ´'t/´,´bôaH4/ô/´-4at/´-4côbt.4aH4`´-t/t-4-t`4/´,ˆ4/t-t`ˆŠBˆYˆİ[N‚ˆ^
+ÏH—´'t-H4/´,t/t/´,´.ôcôc´`´`tcÎˆˆ
+È‹‹š›Ú[Šİ[JBˆ]ØZ]Ù[‹œÙ[™İ^
+›İZY^
+Bˆ›Üˆİ\[ˆ˜[™ÙJ[Šİ[[X\JKÌ
+N‚ˆÜ›İ\Hİ[[X\VÜİ\œİ\
+ÌÌBˆÙ^X›Ø\™H[›[™RÙ^X›Ø\™X\šİ\
+ÖÒ[›[™RÙ^X›Ø\™]ÛŠˆˆ´&´,4`4`´/´aô.´,ŞÙVÉİ[™\—ÚY	×_H‹Ø[˜XÚ×Ù]OYˆšY]ÎÙVÉİ[™\—ÚY	×_HŠWH›ÜˆH[ˆÜ›İ\JBˆ]ØZ]›İœÙ[™ÛY\ÜØYÙJZY´'´`´.´`4bô`´c4.´,4`4`´/´aô.´.‹™\WÛX\šİ\ZÙ^X›Ø\™
+Bˆ›ÜˆH[ˆİ[[X\N‚ˆÙ[‹œİÜ™K™[]™\™Y
+VÈšY—KZY
+BˆÙ[‹œİÜ™K›Û˜ÙJÙ^JBˆ^Ù\^Ù\[Û‚ˆÙËØ\›š[™Ê´'´b4.4,t.´,4-4/´`t`´,4,´.´.4`ô,´-t-4/´/4.ô-t/t.4.HŠB‚‚™Yˆ˜[Y]WÜÙ][™ÊÙ^K˜[YKXİÜŠN‚ˆYˆ›İ\Ú[œİ[˜ÙJ˜[YKXİ
+N‚ˆ˜Z\ÙH˜[YQ\œ›ÜŠ´'t`ô-´-t/H”ÓÓˆ4/´,tb´-t.´`ˆŠBˆYˆÙ^HOH\Ù\œÈ‚ˆYˆ˜[YK™Ù]
+İŠXİÜŠJHOH˜YZ[ˆˆÜˆ[Jˆ›İ[ˆ“ÓTÈ›Üˆˆ[ˆ˜[YK˜[Y\Ê
+JN‚ˆ˜Z\ÙH˜[YQ\œ›ÜŠ´(t/´at`4,4/t.4`´-H4`4/´.ôcYZ[ˆ4-4.ôcÈ4`´-t.´`ôbt-t,ô/ˆ4/ô/´.ôc4-ô/´,´,4`´-t.ôcÈŠBˆ›ÜˆZY[ˆ˜[YN‚ˆYˆ[
+ZY
+HH‚ˆ˜Z\ÙH˜[YQ\œ›ÜŠ´'t-t,´-t`4/tbô.H[YÜ˜[HQŠBˆYˆÙ^HOHœØÚY[H‚ˆYˆ˜[YK™Ù]
+›[ÙHŠH›İ[ˆ
+™Z[H‹ÚXÙWİÙYZÛHŠHÜˆ›İH˜[YK™Ù]
+šİ\ˆ‹JHHŒÈÜˆ›İH˜[YK™Ù]
+›Z[]H‹
+HHNN‚ˆ˜Z\ÙH˜[YQ\œ›ÜŠ´'t-t,´-t`4/t/´-H4`4,4`t/ô.4`t,4/t.4-HŠBˆYˆ[J›İ[ˆ˜[™ÙJÊH›Üˆ[ˆ˜[YK™Ù]
+ÙYZÙ^\È‹×JJN‚ˆ˜Z\ÙH˜[YQ\œ›ÜŠ´%4/t.4/t-t-4-t.ô.4/´`ˆ4-4/ˆˆŠB‚‚™YˆXZ[Š
+N‚ˆÙÙÚ[™Ë˜˜\ÚXĞÛÛ™šYÊ]™[[ÙÙÚ[™Ë•ĞT“’S‘ÊBˆÙËœÙ]]™[
+ÙÙÚ[™Ë’S‘“ÊBˆÈ]›ÚYXYÈÙÜÈÛÛZ[š[™È[YÜ˜[H›İÚÙ[œË‚ˆÙÙÚ[™Ë™Ù]ÙÙÙ\ŠšŠKœÙ]]™[
+ÙÙÚ[™ËÔ’UPĞS
+BˆÙÙÚ[™Ë™Ù]ÙÙÙ\Š[YÜ˜[HŠKœÙ]]™[
+ÙÙÚ[™Ë•ĞT“’S‘ÊBˆÚÙ[ˆHÜË™[š\›Û‹™Ù]
+•SQÔSWĞ“ÕÕÒÑSˆŠBˆYˆ›İÚÙ[‚ˆ˜Z\ÙHŞ\İ[Q^]
+´%ô,4-4,4.t`´-HSQÔSWĞ“ÕÕÒÑSˆŠBˆÙ\šXÙHHÙ\šXÙJ
+Bˆ\Ş[˜ÈYˆ[š]X[ÜŞ[˜Ê\XØ][ÛŠN‚ˆœ›ÛH\\È[\ÜÚ[\S˜[Y\ÜXÙBˆ]ØZ]Ù\šXÙKœÛÜÛİ\˜Ù\ÊÚ[\S˜[Y\ÜXÙJ›İX\XØ][Û‹˜›İ
+JB‚ˆ\H\XØ][Û‹˜Z[\Š
+KÚÙ[ŠÚÙ[ŠKœÜİÚ[š]
+[š]X[ÜŞ[˜ÊK˜Z[
 
-    async def send_text(self, bot, uid, text, markup=None):
-        chunks = [text[i:i+3500] for i in range(0, len(text), 3500)] or ["ĞŸÑƒÑÑ‚Ğ¾"]
-        for i, chunk in enumerate(chunks):
-            await bot.send_message(uid, chunk, reply_markup=markup if i == len(chunks)-1 else None,
-                                   disable_web_page_preview=True)
+BˆÛÛ[X[™ÈHœİ\[[ÈØ[\H[[ÜXÚÈ\İØ\™Ú[™Ù\È\XØ]\È\İÜHØÜÈX[ÚÚ\İ]\È[\ÜÙ]™YÚ\İ\ˆ˜][ØÛ[šÈ[˜›ŞXØÙ\™]ÚØØ[ˆ™]šY]ÈšXÙH\›İ™H™\\™H™XYHİX›Z]Y™\İ[‹œÜ]
 
-    def buttons(self, tid, demo=False):
-        rows = [
-            [InlineKeyboardButton("Ğ”Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ñ‹", callback_data=f"docs:{tid}"),
-             InlineKeyboardButton("Ğ“Ğ¾Ñ‚Ğ¾Ğ²Ğ¸Ğ¼ Ğ·Ğ°ÑĞ²ĞºÑƒ", callback_data=f"work:{tid}")],
-            [InlineKeyboardButton("ĞŸÑ€Ğ¾Ğ¿ÑƒÑÑ‚Ğ¸Ñ‚ÑŒ", callback_data=f"skip:{tid}"),
-             InlineKeyboardButton("ĞÑ‚ĞºÑ€Ñ‹Ñ‚ÑŒ Ğ½Ğ° Ğ¿Ğ»Ğ¾Ñ‰Ğ°Ğ´ĞºĞµ", callback_data=f"link:{tid}")]
-        ]
-        if demo:
-            rows.append([InlineKeyboardButton("Ğ¨Ğ°Ğ³Ğ¸ Ğ·Ğ°ÑĞ²ĞºĞ¸", callback_data=f"demo:flow:{tid}")])
-        return InlineKeyboardMarkup(rows)
-
-    def demo_cards(self):
-        return [r for r in self.store.list_tenders(1000) if json.loads(r["data"]).get("demo")]
-
-    async def send_card(self, bot, uid, tid):
-        t = self.store.tender(tid)
-        text = card_text(t)
-        if t["data"].get("demo"):
-            for label, icon in (("Ğ¡Ñ‚Ğ°Ñ‚ÑƒÑ:", "ğŸ“Œ"), ("Ğ˜ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸Ğº:", "ğŸ“¡"), ("Ğ—Ğ°ĞºĞ°Ğ·Ñ‡Ğ¸Ğº:", "ğŸ¢"),
-                                ("Ğ”ĞµĞ´Ğ»Ğ°Ğ¹Ğ½:", "â°"), ("Ğ¦ĞµĞ½Ğ°:", "ğŸ’°"), ("Ğ ĞµĞºĞ¾Ğ¼ĞµĞ½Ğ´Ğ°Ñ†Ğ¸Ñ:", "âœ…")):
-                text = text.replace("\n" + label, "\n" + icon + " " + label)
-        await self.send_text(bot, uid, text, self.buttons(tid, t["data"].get("demo", False)))
-
-    async def demo_menu(self, bot, uid):
-        cards = self.demo_cards()
-        if not cards:
-            await bot.send_message(uid, "Ğ”ĞµĞ¼Ğ¾Ğ½ÑÑ‚Ñ€Ğ°Ñ†Ğ¸Ğ¾Ğ½Ğ½Ñ‹Ñ… Ğ·Ğ°ĞºÑƒĞ¿Ğ¾Ğº Ğ¿Ğ¾ĞºĞ° Ğ½ĞµÑ‚.")
-            return
-        rows = [[InlineKeyboardButton("Ğ’Ñ‹Ğ±Ñ€Ğ°Ñ‚ÑŒ Ğ·Ğ°ĞºÑƒĞ¿ĞºÑƒ", callback_data="demo:list")],
-                [InlineKeyboardButton("Ğ˜Ğ¼Ğ¿Ğ¾Ñ€Ñ‚ Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€Ğ°", callback_data="demo:import"),
-                 InlineKeyboardButton("Ğ ĞµĞ³Ğ¸ÑÑ‚Ñ€Ğ°Ñ†Ğ¸Ñ Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ğ°", callback_data="demo:register")],
-                [InlineKeyboardButton("Ğ¡Ñ†ĞµĞ½Ğ°Ñ€Ğ¸Ğ¹ Ğ·Ğ°ÑĞ²ĞºĞ¸", callback_data="demo:flowmenu")],
-                [InlineKeyboardButton("ĞšĞ¾Ğ¼Ğ°Ğ½Ğ´Ñ‹", callback_data="demo:help")]]
-        await bot.send_message(uid, f"Ğ”ĞµĞ¼Ğ¾ Ñ‚ĞµĞ½Ğ´ĞµÑ€Ğ½Ğ¾Ğ³Ğ¾ Ğ±Ğ¾Ñ‚Ğ°\nĞ’Ñ‹Ğ¼Ñ‹ÑˆĞ»ĞµĞ½Ğ½Ñ‹Ñ… Ğ·Ğ°ĞºÑƒĞ¿Ğ¾Ğº: {len(cards)}\n"
-                               "Ğ’Ñ‹Ğ±ĞµÑ€Ğ¸Ñ‚Ğµ Ğ´ĞµĞ¹ÑÑ‚Ğ²Ğ¸Ğµ Ğ½Ğ¸Ğ¶Ğµ.", reply_markup=InlineKeyboardMarkup(rows))
-
-    async def demo_flow(self, bot, uid, tid):
-        t = self.store.tender(tid)
-        if not t["data"].get("demo"):
-            raise ValueError("ĞšĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞºĞ° Ğ½Ğµ Ğ¾Ñ‚Ğ½Ğ¾ÑĞ¸Ñ‚ÑÑ Ğº Ğ´ĞµĞ¼Ğ¾")
-        rows = [[InlineKeyboardButton("1 Â· ĞšĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞºĞ°", callback_data=f"demo:run:card:{tid}"),
-                 InlineKeyboardButton("Ğ˜Ğ·Ğ²ĞµÑ‰ĞµĞ½Ğ¸Ğµ", callback_data=f"demo:run:sample:{tid}")],
-                [InlineKeyboardButton("2 Â· ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¸Ñ‚ÑŒ Ñ‚Ñ€ĞµĞ±Ğ¾Ğ²Ğ°Ğ½Ğ¸Ñ", callback_data=f"demo:run:review:{tid}")],
-                [InlineKeyboardButton("3 Â· Ğ Ğ°ÑÑÑ‡Ğ¸Ñ‚Ğ°Ñ‚ÑŒ Ñ†ĞµĞ½Ñƒ", callback_data=f"demo:run:price:{tid}")],
-                [InlineKeyboardButton("4 Â· Ğ£Ñ‚Ğ²ĞµÑ€Ğ´Ğ¸Ñ‚ÑŒ Ñ†ĞµĞ½Ñƒ", callback_data=f"demo:run:approve:{tid}")],
-                [InlineKeyboardButton("5 Â· Ğ¡Ğ¾Ğ±Ñ€Ğ°Ñ‚ÑŒ ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚", callback_data=f"demo:run:prepare:{tid}")],
-                [InlineKeyboardButton("6 Â· ĞŸĞ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ´Ğ¸Ñ‚ÑŒ ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚", callback_data=f"demo:run:ready:{tid}")],
-                [InlineKeyboardButton("Ğš Ğ¼ĞµĞ½Ñ", callback_data="demo:menu")]]
-        await bot.send_message(uid, f"Ğ”ĞµĞ¼Ğ¾-Ğ·Ğ°ÑĞ²ĞºĞ° #{tid}\nĞ¡Ñ‚Ğ°Ñ‚ÑƒÑ: {t['status']}\n"
-                               "Ğ’Ñ‹Ğ¿Ğ¾Ğ»Ğ½ÑĞ¹Ñ‚Ğµ ÑˆĞ°Ğ³Ğ¸ Ğ¿Ğ¾ Ğ¿Ğ¾Ñ€ÑĞ´ĞºÑƒ.", reply_markup=InlineKeyboardMarkup(rows))
-
-    async def command(self, update: Update, context: ContextTypes.DEFAULT_TYPE, command_override=None, args_override=None):
-        cmd = command_override or update.effective_message.text.split()[0].split("@")[0].lstrip("/")
-        permissions = {"start":"read", "list":"read", "card":"read", "docs":"read", "health":"read",
-                       "skip":"work", "status":"work", "import":"admin", "set":"admin", "register":"admin",
-                       "help":"read", "demo":"read", "sample":"read", "demopack":"read", "history":"review", "changes":"read", "duplicates":"review", "vault":"read", "doclink":"read", "inbox":"work", "accept":"review", "fetch":"review", "scan":"review", "review":"review", "price":"review", "approve":"approve",
-                       "prepare":"review", "ready":"approve", "submitted":"sign", "result":"sign"}
-        if not await self.authorize(update, permissions.get(cmd, "read")):
-            return
-        uid = update.effective_user.id
-        args = context.args if args_override is None else args_override
-        reply = update.effective_message.reply_text
-        try:
-            if cmd in ("import", "register") and not args:
-                usage = ("/import Ñ„Ğ°Ğ¹Ğ».json â€” Ğ¸Ğ¼Ğ¿Ğ¾Ñ€Ñ‚ ĞºĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞµĞº Ğ¸Ğ· Ñ…Ñ€Ğ°Ğ½Ğ¸Ğ»Ğ¸Ñ‰Ğ°" if cmd == "import"
-                         else "/register Ñ„Ğ°Ğ¹Ğ».json â€” Ñ€ĞµĞ³Ğ¸ÑÑ‚Ñ€Ğ°Ñ†Ğ¸Ñ Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ğ° Ğ¸Ğ· Ñ…Ñ€Ğ°Ğ½Ğ¸Ğ»Ğ¸Ñ‰Ğ°")
-                rows = [[InlineKeyboardButton("Ğ¡Ğ¾Ğ·Ğ´Ğ°Ñ‚ÑŒ Ğ´ĞµĞ¼Ğ¾-Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€", callback_data=f"demo:{cmd}")]] if self.demo_cards() else []
-                await reply(usage + ("\nĞ˜Ğ»Ğ¸ Ğ·Ğ°Ğ¿ÑƒÑÑ‚Ğ¸Ñ‚Ğµ Ğ¿Ñ€Ğ¸Ğ¼ĞµÑ€ ĞºĞ½Ğ¾Ğ¿ĞºĞ¾Ğ¹." if rows else ""),
-                            reply_markup=InlineKeyboardMarkup(rows) if rows else None)
-                return
-            minimum = {"sample":1, "history":1, "doclink":1, "accept":2, "set":2,
-                       "changes":1, "duplicates":1, "card":1, "docs":1, "skip":2, "status":2,
-                       "fetch":1, "scan":1, "review":1, "price":1, "approve":1,
-                       "prepare":1, "ready":1, "submitted":1, "result":1, "demopack":1}
-            if len(args) < minimum.get(cmd, 0):
-                await reply(f"Ğ£ĞºĞ°Ğ¶Ğ¸Ñ‚Ğµ Ğ¿Ğ°Ñ€Ğ°Ğ¼ĞµÑ‚Ñ€Ñ‹ ĞºĞ¾Ğ¼Ğ°Ğ½Ğ´Ñ‹ /{cmd}. Ğ¡Ğ¿Ğ¸ÑĞ¾Ğº ĞºĞ¾Ğ¼Ğ°Ğ½Ğ´ /start")
-                return
-            if cmd == "start" and self.demo_cards():
-                await self.demo_menu(context.bot, uid)
-                return
-            if cmd in ("start", "help"):
-                await reply("Ğ¢ĞµĞ½Ğ´ĞµÑ€Ñ‹\n/list â€” Ğ¿Ğ¾ÑĞ»ĞµĞ´Ğ½Ğ¸Ğµ ĞºĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞºĞ¸\n/card ID â€” ĞºĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞºĞ°\n/docs ID â€” Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ñ‹\n"
-                            "/skip ID Ğ¿Ñ€Ğ¸Ñ‡Ğ¸Ğ½Ğ° â€” Ğ¿Ñ€Ğ¾Ğ¿ÑƒÑÑ‚Ğ¸Ñ‚ÑŒ\n/status ID ÑÑ‚Ğ°Ñ‚ÑƒÑ â€” Ğ¸Ğ·Ğ¼ĞµĞ½Ğ¸Ñ‚ÑŒ ÑÑ‚Ğ°Ñ‚ÑƒÑ\n/health â€” Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞ¸\n"
-                            "/fetch ID â€” ÑĞºĞ°Ñ‡Ğ°Ñ‚ÑŒ Ğ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ñ‹Ğµ Ğ²Ğ»Ğ¾Ğ¶ĞµĞ½Ğ¸Ñ\n/scan ID â€” Ğ¸Ğ·Ğ²Ğ»ĞµÑ‡ÑŒ Ñ‚Ñ€ĞµĞ±Ğ¾Ğ²Ğ°Ğ½Ğ¸Ñ\n/review ID â€” Ğ·Ğ°Ğ³Ñ€ÑƒĞ·Ğ¸Ñ‚ÑŒ Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºÑƒ Ğ¸Ğ· Ñ…Ñ€Ğ°Ğ½Ğ¸Ğ»Ğ¸Ñ‰Ğ°\n"
-                            "/price ID â€” Ñ€Ğ°ÑÑÑ‡Ğ¸Ñ‚Ğ°Ñ‚ÑŒ Ñ†ĞµĞ½Ñƒ\n/prepare ID â€” ÑĞ¾Ğ±Ñ€Ğ°Ñ‚ÑŒ ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚\n"
-                            "/approve ID â€” ÑƒÑ‚Ğ²ĞµÑ€Ğ´Ğ¸Ñ‚ÑŒ Ñ†ĞµĞ½Ñƒ\n/ready ID â€” Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ´Ğ¸Ñ‚ÑŒ ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚\n"
-                            "/submitted ID â€” Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ´Ğ¸Ñ‚ÑŒ Ğ¿Ğ¾Ğ´Ğ°Ñ‡Ñƒ\n/result ID â€” Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ´Ğ¸Ñ‚ÑŒ Ğ¸Ñ‚Ğ¾Ğ³\n"
-                            "/vault â€” Ğ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ñ‹Ğµ Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ñ‹\n/doclink ID â€” Ğ·Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ğ°Ñ ÑÑÑ‹Ğ»ĞºĞ°\n/set Ñ€Ğ°Ğ·Ğ´ĞµĞ» Ñ„Ğ°Ğ¹Ğ».json â€” Ğ½Ğ°ÑÑ‚Ñ€Ğ¾Ğ¹ĞºĞ¸\n/register Ñ„Ğ°Ğ¹Ğ».json â€” Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚\n/import Ñ„Ğ°Ğ¹Ğ».json â€” Ğ¸Ğ¼Ğ¿Ğ¾Ñ€Ñ‚",
-                            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("ĞÑ‚ĞºÑ€Ñ‹Ñ‚ÑŒ Ğ¼ĞµĞ½Ñ", callback_data="demo:menu")]]) if self.demo_cards() else None)
-                return
-            if cmd == "list":
-                rows = self.store.list_tenders()
-                keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(
-                    f"#{r['id']} Â· {json.loads(r['data'])['title'][:45]}", callback_data=f"view:{r['id']}")] for r in rows]) if rows else None
-                await self.send_text(context.bot, uid, "\n".join(
-                    f"#{r['id']} {json.loads(r['data'])['title']} Â· {r['status']}" for r in rows) or "ĞšĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞµĞº Ğ½ĞµÑ‚", keyboard)
-                return
-            if cmd == "health":
-                await self.send_text(context.bot, uid, json.dumps(self.store.health_rows(), ensure_ascii=False, indent=2) or "ĞŸÑ€Ğ¾Ğ²ĞµÑ€Ğ¾Ğº ĞµÑ‰Ñ‘ Ğ½Ğµ Ğ±Ñ‹Ğ»Ğ¾")
-                return
-            if cmd in ("demo", "sample"):
-                if not self.demo_cards():
-                    await reply("Ğ”ĞµĞ¼Ğ¾Ğ½ÑÑ‚Ñ€Ğ°Ñ†Ğ¸Ğ¾Ğ½Ğ½Ñ‹Ñ… Ğ·Ğ°ĞºÑƒĞ¿Ğ¾Ğº Ğ½ĞµÑ‚")
-                    return
-                if cmd == "demo":
-                    await self.demo_menu(context.bot, uid)
-                    return
-                tid = int(args[0])
-                tender = self.store.tender(tid)
-                if not tender["data"].get("demo"):
-                    raise ValueError("ĞšĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞºĞ° Ğ½Ğµ Ğ¾Ñ‚Ğ½Ğ¾ÑĞ¸Ñ‚ÑÑ Ğº Ğ´ĞµĞ¼Ğ¾")
-                from .documents import extract
-                spec = self.spec(tid)
-                parts = []
-                for rel in spec.get("source_files", []):
-                    path = self.vault.input_path(rel, ("incoming",))
-                    parts.extend(p["text"] for p in extract(path))
-                await self.send_text(context.bot, uid, "Ğ”ĞµĞ¼Ğ¾-Ğ¸Ğ·Ğ²ĞµÑ‰ĞµĞ½Ğ¸Ğµ\n" + "\n".join(parts)[:6000])
-                return
-            if cmd == "demopack":
-                await self.send_demo_package(context.bot, uid, int(args[0]))
-                return
-            if cmd == "history":
-                rows = self.load_json(args[0])
-                self.store.save_history(rows, uid)
-                await reply(f"Ğ˜ÑÑ‚Ğ¾Ñ€Ğ¸Ñ Ğ¾Ğ±Ğ½Ğ¾Ğ²Ğ»ĞµĞ½Ğ°, Ğ·Ğ°Ğ¿Ğ¸ÑĞµĞ¹ {len(rows)}")
-                return
-            if cmd == "vault":
-                role = (self.config("users") or {}).get(str(uid))
-                docs = [d for d in self.vault.documents() if self.vault.can_access(d["id"], uid, role)]
-                await self.send_text(context.bot, uid, "\n".join(
-                    f"#{d['id']} {d['name']} Â· Ğ²ĞµÑ€ÑĞ¸Ñ {d['version']} Â· Ğ´Ğ¾ {d['expires'] or 'Ğ½Ğµ ÑƒĞºĞ°Ğ·Ğ°Ğ½Ğ¾'}"
-                    for d in docs) or "ĞĞµÑ‚ Ğ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ñ‹Ñ… Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ğ¾Ğ²")
-                return
-            if cmd == "doclink":
-                docid = int(args[0])
-                role = (self.config("users") or {}).get(str(uid))
-                if not self.vault.can_access(docid, uid, role):
-                    raise ValueError("ĞĞµÑ‚ Ğ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ°")
-                from .sources import https_url
-                url = self.store.setting(f"doc_meta:{docid}", {}).get("corporate_url")
-                if not url:
-                    raise ValueError("Ğ—Ğ°Ñ‰Ğ¸Ñ‰Ñ‘Ğ½Ğ½Ğ°Ñ ÑÑÑ‹Ğ»ĞºĞ° Ğ½Ğµ Ğ½Ğ°ÑÑ‚Ñ€Ğ¾ĞµĞ½Ğ°")
-                await reply(https_url(url))
-                self.store.audit(uid, "document_link", {"id": docid})
-                return
-            if cmd == "inbox":
-                with self.store.db() as db:
-                    rows = db.execute("SELECT id,url FROM inbox WHERE imported=0 ORDER BY id DESC LIMIT 20").fetchall()
-                await self.send_text(context.bot, uid, "\n".join(f"#{r['id']} {r['url']}" for r in rows) or "ĞŸÑƒÑÑ‚Ğ¾")
-                return
-            if cmd == "accept":
-                inbox_id, procedure = int(args[0]), args[1]
-                with self.store.db() as db:
-                    row = db.execute("SELECT * FROM inbox WHERE id=? AND imported=0", (inbox_id,)).fetchone()
-                if not row:
-                    raise ValueError("Ğ—Ğ°Ğ¿Ğ¸ÑÑŒ Ğ½Ğµ Ğ½Ğ°Ğ¹Ğ´ĞµĞ½Ğ°")
-                tid, _ = self.store.ingest("forwarded", {"procedure": procedure, "title": row["text"][:200],
-                                                           "url": row["url"], "description": row["text"]})
-                with self.store.db() as db:
-                    db.execute("UPDATE inbox SET imported=1 WHERE id=?", (inbox_id,))
-                self.store.audit(uid, "accept", {"inbox": inbox_id, "tender": tid})
-                await reply(f"ĞšĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞºĞ° #{tid}")
-                return
-            if cmd == "set":
-                key, file = args
-                if key not in {"users", "schedule", "filters", "company", "sources"}:
-                    raise ValueError("ĞĞµĞ¸Ğ·Ğ²ĞµÑÑ‚Ğ½Ñ‹Ğ¹ Ñ€Ğ°Ğ·Ğ´ĞµĞ»")
-                value = self.load_json(file)
-                validate_setting(key, value, uid)
-                self.store.set_setting("config:"+key, value)
-                self.store.audit(uid, "settings", {"key": key})
-                await reply("ĞĞ°ÑÑ‚Ñ€Ğ¾Ğ¹ĞºĞ¸ ÑĞ¾Ñ…Ñ€Ğ°Ğ½ĞµĞ½Ñ‹")
-                return
-            if cmd == "register":
-                docid = self.vault.register(self.load_json(args[0]))
-                self.store.audit(uid, "register", {"id": docid})
-                await reply(f"Ğ”Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚ #{docid}")
-                return
-            if cmd == "import":
-                data = self.load_json(args[0])
-                records = data if isinstance(data, list) else [data]
-                results = [self.store.ingest("manual", item) for item in records]
-                await reply(f"Ğ˜Ğ¼Ğ¿Ğ¾Ñ€Ñ‚Ğ¸Ñ€Ğ¾Ğ²Ğ°Ğ½Ğ¾ Ğ·Ğ°Ğ¿Ğ¸ÑĞµĞ¹ {len(results)}")
-                return
-            tid = int(args[0])
-            t = self.store.tender(tid)
-            if cmd == "changes":
-                with self.store.db() as db:
-                    revisions = db.execute("SELECT version,data FROM revisions WHERE tender_id=? ORDER BY version DESC LIMIT 2", (tid,)).fetchall()
-                if len(revisions) < 2:
-                    await reply("ĞŸÑ€ĞµĞ´Ñ‹Ğ´ÑƒÑ‰ĞµĞ¹ Ğ²ĞµÑ€ÑĞ¸Ğ¸ Ğ½ĞµÑ‚")
-                else:
-                    old, new = json.loads(revisions[1]["data"]), json.loads(revisions[0]["data"])
-                    keys = sorted(k for k in set(old) | set(new) if k != "source_records" and old.get(k) != new.get(k))
-                    await self.send_text(context.bot, uid, "\n".join(f"{k}: {old.get(k, 'Ğ½Ğµ ÑƒĞºĞ°Ğ·Ğ°Ğ½Ğ¾')} â†’ {new.get(k, 'Ğ½Ğµ ÑƒĞºĞ°Ğ·Ğ°Ğ½Ğ¾')}" for k in keys) or "Ğ˜Ğ·Ğ¼ĞµĞ½Ğ¸Ğ»Ğ¸ÑÑŒ ÑÑÑ‹Ğ»ĞºĞ¸ Ğ¸ÑÑ‚Ğ¾Ñ‡Ğ½Ğ¸ĞºĞ¾Ğ²")
-            elif cmd == "duplicates":
-                with self.store.db() as db:
-                    rows = db.execute("SELECT * FROM possible_duplicates WHERE tender_id=? OR other_id=?", (tid, tid)).fetchall()
-                await reply("\n".join(f"#{r['tender_id']} Ğ¸ #{r['other_id']} Â· {r['reason']}" for r in rows) or "ĞšĞ°Ğ½Ğ´Ğ¸Ğ´Ğ°Ñ‚Ğ¾Ğ² Ğ½ĞµÑ‚")
-            elif cmd == "card":
-                await self.send_card(context.bot, uid, tid)
-            elif cmd == "docs":
-                await self.send_text(context.bot, uid, self.documents_text(t))
-            elif cmd == "skip":
-                self.store.transition(tid, "ĞŸÑ€Ğ¾Ğ¿ÑƒÑ‰ĞµĞ½", uid, " ".join(args[1:]))
-                await reply("ĞŸÑ€Ğ¾Ğ¿ÑƒÑ‰ĞµĞ½")
-            elif cmd == "status":
-                status = " ".join(args[1:])
-                if status not in ("Ğ’ Ñ€Ğ°Ğ±Ğ¾Ñ‚Ğµ", "ĞÑƒĞ¶Ğ½Ñ‹ Ğ´Ğ°Ğ½Ğ½Ñ‹Ğµ", "ĞĞ° ÑĞ¾Ğ³Ğ»Ğ°ÑĞ¾Ğ²Ğ°Ğ½Ğ¸Ğ¸"):
-                    raise ValueError("Ğ”Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ñ‹ Ğ’ Ñ€Ğ°Ğ±Ğ¾Ñ‚Ğµ, ĞÑƒĞ¶Ğ½Ñ‹ Ğ´Ğ°Ğ½Ğ½Ñ‹Ğµ, ĞĞ° ÑĞ¾Ğ³Ğ»Ğ°ÑĞ¾Ğ²Ğ°Ğ½Ğ¸Ğ¸")
-                self.store.transition(tid, status, uid)
-                await reply(status)
-            elif cmd == "fetch":
-                hosts = (self.config("company") or {}).get("attachment_hosts", [])
-                result = await save_attachments(self.vault, tid, t["data"], hosts)
-                target = within(self.vault.root, f"requests/{tid}-files.json")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-                self.store.set_setting(f"files:{tid}", result)
-                await reply(f"Ğ ĞµĞ·ÑƒĞ»ÑŒÑ‚Ğ°Ñ‚ Ğ² requests/{tid}-files.json. ĞŸÑ€Ğ¾Ğ²ĞµÑ€ÑŒÑ‚Ğµ Ğ¾ÑˆĞ¸Ğ±ĞºĞ¸ Ğ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ°.")
-            elif cmd == "scan":
-                spec = self.spec(tid)
-                candidates = []
-                downloaded = [f["path"] for f in self.store.setting(f"files:{tid}", []) if "path" in f]
-                for file in spec.get("source_files", downloaded):
-                    try:
-                        candidates.extend(requirement_candidates(self.vault.input_path(file, ("originals", "incoming")), ocr=spec.get("ocr", False)))
-                    except Exception as exc:
-                        candidates.append({"file": file, "error": type(exc).__name__, "review": True})
-                target = within(self.vault.root, f"requests/{tid}-candidates.json")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
-                await reply(f"ĞšĞ°Ğ½Ğ´Ğ¸Ğ´Ğ°Ñ‚Ğ¾Ğ² {len(candidates)}. ĞŸÑ€Ğ¾Ğ²ĞµÑ€ÑŒÑ‚Ğµ requests/{tid}-candidates.json Ğ² Ñ…Ñ€Ğ°Ğ½Ğ¸Ğ»Ğ¸Ñ‰Ğµ")
-            elif cmd == "review":
-                spec = self.spec(tid)
-                criteria = spec.get("criteria", [])
-                if not criteria:
-                    criteria = assess_card(t["data"], self.config("company") or {})["criteria"]
-                result = self.store.set_evaluation(tid, criteria, uid)
-                result["risks"] = risk_report(spec.get("risk_facts", []))
-                history = self.store.history()
-                result["chance"] = historical_chance(criteria, history, spec.get("comparable_key"),
-                                                       t.get("price"), spec.get("offer_vat"))
-                comparable = [dict(r, price=r.get("winner_price"), source=r.get("url")) for r in history]
-                result["market"] = market_range(comparable, spec.get("comparable_key"))
-                from .store import dump
-                with self.store.db() as db:
-                    db.execute("UPDATE tenders SET evaluation=? WHERE id=?", (dump(result), tid))
-                save_requirements(self.store, tid, spec.get("requirements", []), uid)
-                self.store.set_setting(f"review_hash:{tid}", review_fingerprint(spec, t["version"]))
-                if t["data"].get("demo"):
-                    lines = ["ĞŸÑ€Ğ¾Ğ²ĞµÑ€ĞºĞ° Ñ‚Ñ€ĞµĞ±Ğ¾Ğ²Ğ°Ğ½Ğ¸Ğ¹ #" + str(tid), result["recommendation"]]
-                    lines.extend(f"â€¢ {c['text']} Â· {c['status']}" for c in result["criteria"])
-                    await reply("\n".join(lines), reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("Ğ Ğ°ÑÑÑ‡Ğ¸Ñ‚Ğ°Ñ‚ÑŒ Ñ†ĞµĞ½Ñƒ", callback_data=f"demo:run:price:{tid}")],
-                        [InlineKeyboardButton("Ğ¨Ğ°Ğ³Ğ¸ Ğ·Ğ°ÑĞ²ĞºĞ¸", callback_data=f"demo:flow:{tid}")]]))
-                else:
-                    await reply(result["recommendation"])
-            elif cmd == "price":
-                spec = self.spec(tid)
-                result = set_price(self.store, tid, spec["costs"], spec.get("margin", self.config("company")["margin"]), spec["offer"], uid,
-                                   offer_vat=spec.get("offer_vat"), cost_vat=spec.get("cost_vat"))
-                if t["data"].get("demo"):
-                    await reply(f"Ğ Ğ°ÑÑ‡Ñ‘Ñ‚ Ñ†ĞµĞ½Ñ‹ #{tid}\nĞ¡ĞµĞ±ĞµÑÑ‚Ğ¾Ğ¸Ğ¼Ğ¾ÑÑ‚ÑŒ Â· {result['cost']} â‚½\n"
-                                f"ĞœĞ¸Ğ½Ğ¸Ğ¼Ğ°Ğ»ÑŒĞ½Ğ°Ñ Ñ†ĞµĞ½Ğ° Â· {result['floor']} â‚½\nĞŸÑ€ĞµĞ´Ğ»Ğ¾Ğ¶ĞµĞ½Ğ¸Ğµ Â· {result['offer']} â‚½\n"
-                                f"Ğ¡Ğ½Ğ¸Ğ¶ĞµĞ½Ğ¸Ğµ Â· {result.get('discount') or 'Ğ½Ğµ ÑƒĞºĞ°Ğ·Ğ°Ğ½Ğ¾'}%",
-                                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
-                                    "Ğ£Ñ‚Ğ²ĞµÑ€Ğ´Ğ¸Ñ‚ÑŒ Ñ†ĞµĞ½Ñƒ", callback_data=f"demo:run:approve:{tid}")]]))
-                else:
-                    await reply(json.dumps(result, ensure_ascii=False, indent=2))
-            elif cmd == "approve":
-                spec = self.spec(tid)
-                result = approve_price(self.store, tid, uid, spec, (self.config("company") or {}).get("margin"))
-                t = self.store.tender(tid)
-                if t["evaluation"]:
-                    from .store import dump
-                    ev = t["evaluation"]
-                    ev["chance"] = historical_chance(ev["criteria"], self.store.history(),
-                                                       spec.get("comparable_key"), t["price"], result.get("offer_vat"))
-                    with self.store.db() as db:
-                        db.execute("UPDATE tenders SET evaluation=? WHERE id=?", (dump(ev), tid))
-                await reply("Ğ¦ĞµĞ½Ğ° ÑƒÑ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ° " + result["offer"], reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("Ğ¡Ğ¾Ğ±Ñ€Ğ°Ñ‚ÑŒ ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚", callback_data=f"demo:run:prepare:{tid}")]])
-                    if t["data"].get("demo") else None)
-            elif cmd == "prepare":
-                spec = self.spec(tid)
-                check_price_spec(self.store, tid, spec, (self.config("company") or {}).get("margin"))
-                if self.store.setting(f"review_hash:{tid}") != review_fingerprint(spec, t["version"]):
-                    raise ValueError("Ğ¢Ñ€ĞµĞ±Ğ¾Ğ²Ğ°Ğ½Ğ¸Ñ Ğ¸Ğ·Ğ¼ĞµĞ½Ğ¸Ğ»Ğ¸ÑÑŒ. ĞŸĞ¾Ğ²Ñ‚Ğ¾Ñ€Ğ¸Ñ‚Ğµ /review")
-                downloaded = [f["path"] for f in self.store.setting(f"files:{tid}", []) if "path" in f]
-                result = self.vault.package(tid, uid, spec.get("forms", []), spec.get("values", {}),
-                                            spec.get("document_ids", []), requirements_for(self.store, tid), spec.get("source_files", downloaded),
-                                            actor_role=(self.config("users") or {}).get(str(uid)), scope=spec.get("scope"), request_spec=spec, entity=spec.get("entity"))
-                await reply("ĞšĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚ Ğ² Ñ…Ñ€Ğ°Ğ½Ğ¸Ğ»Ğ¸Ñ‰Ğµ\n" + result["path"] + "\nĞŸÑ€Ğ¾Ğ±ĞµĞ»Ñ‹: " + (", ".join(result["missing"]) or "Ğ½ĞµÑ‚"),
-                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
-                        "ĞŸĞ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ´Ğ¸Ñ‚ÑŒ ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚", callback_data=f"demo:run:ready:{tid}")]])
-                    if t["data"].get("demo") and not result["missing"] else None)
-            elif cmd == "ready":
-                self.vault.approve_package(tid, uid, self.spec(tid))
-                await reply("ĞšĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚ Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´Ñ‘Ğ½")
-            elif cmd in ("submitted", "result"):
-                status = "ĞŸĞ¾Ğ´Ğ°Ğ½Ğ¾" if cmd == "submitted" else "Ğ˜Ñ‚Ğ¾Ğ³"
-                self.store.transition(tid, status, uid, confirmed=True)
-                await reply("ĞŸĞ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ¾ " + status)
-        except (ValueError, KeyError, IndexError, OSError, TypeError) as exc:
-            await reply("ĞĞµ ÑƒĞ´Ğ°Ğ»Ğ¾ÑÑŒ Ğ²Ñ‹Ğ¿Ğ¾Ğ»Ğ½Ğ¸Ñ‚ÑŒ. " + str(exc)[:400])
-
-    def import_demo(self, uid):
-        from .demo import make_doc, write_json
-        cards = self.demo_cards()
-        if not cards:
-            raise ValueError("Ğ”ĞµĞ¼Ğ¾ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ğ¾")
-        with self.store.db() as db:
-            existing = db.execute("SELECT tender_id FROM identities WHERE source='demo_import' AND procedure='DEMO-IMPORT-001' AND lot='1'").fetchone()
-        if existing:
-            return existing[0]
-        template = min(cards, key=lambda r: r["id"])
-        card = json.loads(template["data"])
-        card.pop("source_records", None)
-        card.update(procedure="DEMO-IMPORT-001", lot="1", title="Ğ”ĞµĞ¼Ğ¾ Â· ĞĞ±ÑĞ»ĞµĞ´Ğ¾Ğ²Ğ°Ğ½Ğ¸Ğµ Ğ¿Ñ€Ğ¾Ğ¸Ğ·Ğ²Ğ¾Ğ´ÑÑ‚Ğ²ĞµĞ½Ğ½Ğ¾Ğ³Ğ¾ ĞºĞ¾Ñ€Ğ¿ÑƒÑĞ°",
-                    url="https://example.org/demo/import-001", demo=True)
-        rel = "incoming/demo-import/notice.docx"
-        make_doc(self.vault.root / rel, card["title"], ["ĞŸÑƒĞ½ĞºÑ‚ 1. Ğ¢Ñ€ĞµĞ±ÑƒĞµÑ‚ÑÑ Ğ¾Ğ¿Ñ‹Ñ‚ Ğ°Ğ½Ğ°Ğ»Ğ¾Ğ³Ğ¸Ñ‡Ğ½Ñ‹Ñ… Ñ€Ğ°Ğ±Ğ¾Ñ‚.",
-                 "ĞŸÑƒĞ½ĞºÑ‚ 2. Ğ¡Ñ€Ğ¾Ğº Ğ¾Ğ±ÑĞ»ĞµĞ´Ğ¾Ğ²Ğ°Ğ½Ğ¸Ñ 60 Ğ´Ğ½ĞµĞ¹."])
-        spec = self.spec(template["id"])
-        spec["source_files"] = [rel]
-        spec["values"]["subject"] = card["title"]
-        tid, _ = self.store.ingest("demo_import", card)
-        from .demo import write_json
-        write_json(within(self.vault.root, f"requests/{tid}.json"), spec)
-        self.store.audit(uid, "demo_import", {"id": tid})
-        return tid
-
-    def register_demo(self, uid):
-        from .demo import make_doc, ENTITY, SCOPE
-        if not self.demo_cards():
-            raise ValueError("Ğ”ĞµĞ¼Ğ¾ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ğ¾")
-        rel = "company/demo-training.docx"
-        for doc in self.vault.documents():
-            if doc.get("path") == rel and doc.get("entity") == ENTITY:
-                return doc["id"]
-        make_doc(self.vault.root / rel, "ĞŸĞ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ¶Ğ´ĞµĞ½Ğ¸Ğµ Ğ¾Ğ±ÑƒÑ‡ĞµĞ½Ğ¸Ñ",
-                 ["Ğ¡Ğ¿ĞµÑ†Ğ¸Ğ°Ğ»Ğ¸ÑÑ‚ Ğ¿Ñ€Ğ¾ÑˆÑ‘Ğ» Ğ¾Ğ±ÑƒÑ‡ĞµĞ½Ğ¸Ğµ Ğ¿Ğ¾ Ğ¾Ğ±ÑĞ»ĞµĞ´Ğ¾Ğ²Ğ°Ğ½Ğ¸Ñ ĞºĞ¾Ğ½ÑÑ‚Ñ€ÑƒĞºÑ†Ğ¸Ğ¹."])
-        docid = self.vault.register({"name": "Ğ”ĞµĞ¼Ğ¾ Â· ĞĞ±ÑƒÑ‡ĞµĞ½Ğ¸Ğµ ÑĞ¿ĞµÑ†Ğ¸Ğ°Ğ»Ğ¸ÑÑ‚Ğ°", "kind": "ĞĞ±ÑƒÑ‡ĞµĞ½Ğ¸Ğµ",
-                  "entity": ENTITY, "scope": SCOPE, "version": "1", "path": rel,
-                  "indefinite": True, "allowed_roles": ["admin"]})
-        self.store.audit(uid, "demo_register", {"id": docid})
-        return docid
-
-    async def send_demo_package(self, bot, uid, tid):
-        import hashlib
-        from .core import canonical_hash
-        t = self.store.tender(tid)
-        if not t["data"].get("demo") or t["status"] not in ("ĞšĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚ Ğ³Ğ¾Ñ‚Ğ¾Ğ²", "ĞŸĞ¾Ğ´Ğ°Ğ½Ğ¾"):
-            raise ValueError("Ğ¡Ğ½Ğ°Ñ‡Ğ°Ğ»Ğ° Ğ¿Ğ¾Ğ´Ñ‚Ğ²ĞµÑ€Ğ´Ğ¸Ñ‚Ğµ Ğ´ĞµĞ¼Ğ¾-ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚")
-        spec = self.spec(tid)
-        if spec.get("entity") != "ĞĞĞ Â«Ğ“ĞµĞ¾Ğ›Ğ°Ğ±Â» (Ğ´ĞµĞ¼Ğ¾)":
-            raise ValueError("Ğ Ğ°Ğ·Ñ€ĞµÑˆĞµĞ½Ñ‹ Ñ‚Ğ¾Ğ»ÑŒĞºĞ¾ Ğ²Ñ‹Ğ¼Ñ‹ÑˆĞ»ĞµĞ½Ğ½Ñ‹Ğµ Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ñ‹")
-        meta = self.store.setting(f"package_meta:{tid}", {})
-        if not meta or meta.get("version") != t["version"] or meta.get("price") != t["price"]:
-            raise ValueError("ĞšĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚ ÑƒÑÑ‚Ğ°Ñ€ĞµĞ»")
-        if meta.get("request_hash") != canonical_hash(spec):
-            raise ValueError("Ğ—Ğ°Ğ¿Ñ€Ğ¾Ñ Ğ¸Ğ·Ğ¼ĞµĞ½Ğ¸Ğ»ÑÑ. ĞŸĞµÑ€ĞµÑĞ¾Ğ±ĞµÑ€Ğ¸Ñ‚Ğµ ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚")
-        role = (self.config("users") or {}).get(str(uid))
-        docs = {d["id"]: d for d in self.vault.documents()}
-        if any(docid not in docs or docs[docid].get("entity") != spec["entity"]
-               or not self.vault.can_access(docid, uid, role) for docid in spec.get("document_ids", [])):
-            raise ValueError("ĞĞµÑ‚ Ğ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ° Ğº Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ğ°Ğ¼ ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚Ğ°")
-        if set(spec.get("forms", [])) - {"forms/application.docx", "forms/price.xlsx"}:
-            raise ValueError("Ğ Ğ°Ğ·Ñ€ĞµÑˆĞµĞ½Ñ‹ Ñ‚Ğ¾Ğ»ÑŒĞºĞ¾ ÑÑ‚Ğ°Ğ½Ğ´Ğ°Ñ€Ñ‚Ğ½Ñ‹Ğµ Ğ´ĞµĞ¼Ğ¾-Ñ„Ğ¾Ñ€Ğ¼Ñ‹")
-        path = within(self.vault.root, meta["path"])
-        data = path.read_bytes()
-        if hashlib.sha256(data).hexdigest() != meta["sha256"]:
-            raise ValueError("ĞÑ€Ñ…Ğ¸Ğ² Ğ¸Ğ·Ğ¼ĞµĞ½Ñ‘Ğ½")
-        import io
-        await bot.send_document(uid, document=io.BytesIO(data), filename=f"demo-package-{tid}.zip",
-                                caption="Ğ’Ñ‹Ğ¼Ñ‹ÑˆĞ»ĞµĞ½Ğ½Ñ‹Ğ¹ ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚ Ğ·Ğ°ÑĞ²ĞºĞ¸")
-
-    async def demo_callback(self, update, context):
-        q = update.callback_query
-        parts = q.data.split(":")
-        action = parts[1] if len(parts) > 1 else ""
-        permission = {"import":"admin", "register":"admin"}.get(action, "read")
-        if action == "run" and len(parts) == 4:
-            permission = {"review":"review", "price":"review", "approve":"approve",
-                          "prepare":"review", "ready":"approve"}.get(parts[2], "read")
-        if not await self.authorize(update, permission):
-            return
-        await q.answer()
-        uid = update.effective_user.id
-        try:
-            if not self.demo_cards():
-                raise ValueError("Ğ”ĞµĞ¼Ğ¾ Ğ½ĞµĞ´Ğ¾ÑÑ‚ÑƒĞ¿Ğ½Ğ¾")
-            if action == "help":
-                await self.command(update, context, command_override="help", args_override=[])
-            elif action == "menu":
-                await self.demo_menu(context.bot, uid)
-            elif action in ("list", "flowmenu"):
-                rows = [[InlineKeyboardButton(f"#{r['id']} Â· {json.loads(r['data'])['title'][:45]}",
-                        callback_data=(f"demo:run:card:{r['id']}" if action == "list" else f"demo:flow:{r['id']}"))]
-                        for r in sorted(self.demo_cards(), key=lambda r: r["id"])[:30]]
-                await context.bot.send_message(uid, "Ğ’Ñ‹Ğ±ĞµÑ€Ğ¸Ñ‚Ğµ Ğ´ĞµĞ¼Ğ¾-Ğ·Ğ°ĞºÑƒĞ¿ĞºÑƒ", reply_markup=InlineKeyboardMarkup(rows))
-            elif action == "flow" and len(parts) == 3:
-                await self.demo_flow(context.bot, uid, int(parts[2]))
-            elif action == "import":
-                tid = self.import_demo(uid)
-                await self.send_card(context.bot, uid, tid)
-            elif action == "register":
-                ident = self.register_demo(uid)
-                await context.bot.send_message(uid, f"Ğ”ĞµĞ¼Ğ¾-Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚ Ğ·Ğ°Ñ€ĞµĞ³Ğ¸ÑÑ‚Ñ€Ğ¸Ñ€Ğ¾Ğ²Ğ°Ğ½ Â· #{ident}")
-            elif action == "run" and len(parts) == 4:
-                cmd, tid = parts[2], int(parts[3])
-                if cmd not in {"card", "sample", "review", "price", "approve", "prepare", "ready", "demopack"}:
-                    raise ValueError("ĞĞµĞ¸Ğ·Ğ²ĞµÑÑ‚Ğ½Ñ‹Ğ¹ ÑˆĞ°Ğ³")
-                if not self.store.tender(tid)["data"].get("demo"):
-                    raise ValueError("ĞšĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞºĞ° Ğ½Ğµ Ğ¾Ñ‚Ğ½Ğ¾ÑĞ¸Ñ‚ÑÑ Ğº Ğ´ĞµĞ¼Ğ¾")
-                await self.command(update, context, command_override=cmd, args_override=[str(tid)])
-                if cmd == "ready" and self.store.tender(tid)["status"] == "ĞšĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚ Ğ³Ğ¾Ñ‚Ğ¾Ğ²":
-                    await context.bot.send_message(uid, "ĞšĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚ Ğ³Ğ¾Ñ‚Ğ¾Ğ²", reply_markup=InlineKeyboardMarkup([
-                        [InlineKeyboardButton("Ğ¡ĞºĞ°Ñ‡Ğ°Ñ‚ÑŒ Ğ´ĞµĞ¼Ğ¾ ZIP", callback_data=f"demo:run:demopack:{tid}")],
-                        [InlineKeyboardButton("Ğ¨Ğ°Ğ³Ğ¸ Ğ·Ğ°ÑĞ²ĞºĞ¸", callback_data=f"demo:flow:{tid}")]]))
-        except (ValueError, KeyError, OSError, TypeError) as exc:
-            await context.bot.send_message(uid, "ĞĞµ ÑƒĞ´Ğ°Ğ»Ğ¾ÑÑŒ Ğ²Ñ‹Ğ¿Ğ¾Ğ»Ğ½Ğ¸Ñ‚ÑŒ ÑˆĞ°Ğ³. " + str(exc)[:250])
-
-    def documents_text(self, t):
-        d = t["data"]
-        if d.get("demo"):
-            lines = [f"ğŸ“„ Ğ”ĞµĞ¼Ğ¾-Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ñ‹ #{t['id']}", f"/sample {t['id']} â€” Ñ‚ĞµĞºÑÑ‚ Ğ¸Ğ·Ğ²ĞµÑ‰ĞµĞ½Ğ¸Ñ"]
-            if t["status"] in ("ĞšĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚ Ğ³Ğ¾Ñ‚Ğ¾Ğ²", "ĞŸĞ¾Ğ´Ğ°Ğ½Ğ¾"):
-                lines.append(f"/demopack {t['id']} â€” ÑĞºĞ°Ñ‡Ğ°Ñ‚ÑŒ Ğ´ĞµĞ¼Ğ¾-ĞºĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚")
-            return "\n".join(lines)
-        lines = [f"Ğ”Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ñ‹ #{t['id']}"]
-        for file in d.get("attachments", []):
-            if isinstance(file, dict):
-                lines.append(f"{file.get('name', 'Ğ¤Ğ°Ğ¹Ğ»')} Â· {file.get('url', 'Ñ‚Ñ€ĞµĞ±ÑƒĞµÑ‚ÑÑ Ğ´Ğ¾ÑÑ‚ÑƒĞ¿')}")
-            else:
-                lines.append(str(file))
-        if len(lines) == 1:
-            lines.append("Ñ‚Ñ€ĞµĞ±ÑƒĞµÑ‚ÑÑ Ğ´Ğ¾ÑÑ‚ÑƒĞ¿")
-        lines.extend(str(r["url"]) for r in d.get("source_records", {}).values())
-        return "\n".join(lines)
-
-    async def incoming(self, update, context):
-        import re
-        if not await self.authorize(update, "work"):
-            return
-        text = update.effective_message.text or ""
-        urls = list(dict.fromkeys(re.findall(r"https://[^\s<>]+", text)))
-        for url in urls:
-            from .sources import https_url
-            try:
-                https_url(url)
-            except ValueError:
-                continue
-            with self.store.db() as db:
-                cur = db.execute("INSERT INTO inbox(actor,text,url,created) VALUES (?,?,?,?)",
-                                 (update.effective_user.id, text[:12000], url, now().isoformat()))
-                ident = cur.lastrowid
-            await update.effective_message.reply_text(f"ĞĞ° Ğ¿Ñ€Ğ¾Ğ²ĞµÑ€ĞºĞµ #{ident}. Ğ˜Ğ¼Ğ¿Ğ¾Ñ€Ñ‚ /accept {ident} Ğ½Ğ¾Ğ¼ĞµÑ€_Ğ¿Ñ€Ğ¾Ñ†ĞµĞ´ÑƒÑ€Ñ‹")
-
-    async def callback(self, update, context):
-        q = update.callback_query
-        try:
-            action, raw = q.data.split(":")
-            tid = int(raw)
-            if action not in {"docs", "work", "skip", "link", "view"}:
-                return
-            if not await self.authorize(update, "work" if action in ("work", "skip") else "read"):
-                return
-            await q.answer()
-            uid = update.effective_user.id
-            t = self.store.tender(tid)
-            if action == "view":
-                await self.send_card(context.bot, uid, tid)
-            elif action == "work":
-                self.store.transition(tid, "Ğ’ Ñ€Ğ°Ğ±Ğ¾Ñ‚Ğµ", uid)
-                await context.bot.send_message(uid, f"Ğ¢ĞµĞ½Ğ´ĞµÑ€ #{tid} Ğ² Ñ€Ğ°Ğ±Ğ¾Ñ‚Ğµ. Ğ”Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ñ‹ Ğ¸ Ñ‚Ñ€ĞµĞ±Ğ¾Ğ²Ğ°Ğ½Ğ¸Ñ Ğ¿Ğ¾Ğ´Ğ³Ğ¾Ñ‚Ğ¾Ğ²ÑŒÑ‚Ğµ Ñ‡ĞµÑ€ĞµĞ· /scan {tid}")
-            elif action == "skip":
-                await context.bot.send_message(uid, f"Ğ£ĞºĞ°Ğ¶Ğ¸Ñ‚Ğµ Ğ¿Ñ€Ğ¸Ñ‡Ğ¸Ğ½Ñƒ ĞºĞ¾Ğ¼Ğ°Ğ½Ğ´Ğ¾Ğ¹ /skip {tid} Ğ¿Ñ€Ğ¸Ñ‡Ğ¸Ğ½Ğ°")
-            elif action == "docs":
-                await self.send_text(context.bot, uid, self.documents_text(t))
-            elif t["data"].get("demo"):
-                await context.bot.send_message(uid, f"Ğ­Ñ‚Ğ¾ Ğ²Ñ‹Ğ¼Ñ‹ÑˆĞ»ĞµĞ½Ğ½Ğ°Ñ Ğ¿Ñ€Ğ¾Ñ†ĞµĞ´ÑƒÑ€Ğ°. Ğ˜Ğ·Ğ²ĞµÑ‰ĞµĞ½Ğ¸Ğµ /sample {tid}")
-            else:
-                await self.send_text(context.bot, uid, "\n".join(r["url"] for r in t["data"]["source_records"].values()))
-        except (ValueError, KeyError):
-            return
-
-    async def poll_sources(self, context):
-        if self.source_lock.locked():
-            return
-        async with self.source_lock:
-            async def admins(message):
-                for uid, role in (self.config("users") or {}).items():
-                    if role == "admin":
-                        try:
-                            await context.bot.send_message(int(uid), message)
-                        except Exception:
-                            log.warning("ĞĞµ ÑƒĞ´Ğ°Ğ»Ğ¾ÑÑŒ ÑƒĞ²ĞµĞ´Ğ¾Ğ¼Ğ¸Ñ‚ÑŒ Ğ°Ğ´Ğ¼Ğ¸Ğ½Ğ¸ÑÑ‚Ñ€Ğ°Ñ‚Ğ¾Ñ€Ğ°")
-
-            async def poll(name, cfg):
-                key = f"source_next:{name}"
-                due = self.store.setting(key)
-                if due and now() < parse_time(due):
-                    return
-                interval = max(1, int(cfg.get("interval_minutes", 60)),
-                               int(cfg.get("minimum_interval_minutes", 1)))
-                # Persist before calling the source so a restart respects the interval.
-                self.store.set_setting(key, (now() + timedelta(minutes=interval)).isoformat())
-                ok = await check_source(self.store, name, cfg, admins, self.config("company"), self.vault)
-                delay = interval
-                if not ok:
-                    row = next((r for r in self.store.health_rows() if r["source"] == name), {})
-                    delay = max(int(cfg.get("minimum_interval_minutes", 1)),
-                                min(interval, 2 ** min(row.get("failures", 1), 10)))
-                self.store.set_setting(key, (now() + timedelta(minutes=delay)).isoformat())
-
-            await asyncio.gather(*(poll(name, cfg) for name, cfg in (self.config("sources") or {}).items()
-                                   if cfg.get("enabled")), return_exceptions=False)
-
-    async def tick(self, context):
-        if self.lock.locked():
-            return
-        async with self.lock:
-            bot = context.bot
-            async def admins(message):
-                for uid, role in (self.config("users") or {}).items():
-                    if role == "admin":
-                        try:
-                            await bot.send_message(int(uid), message)
-                        except Exception:
-                            log.warning("ĞĞµ ÑƒĞ´Ğ°Ğ»Ğ¾ÑÑŒ ÑƒĞ²ĞµĞ´Ğ¾Ğ¼Ğ¸Ñ‚ÑŒ Ğ°Ğ´Ğ¼Ğ¸Ğ½Ğ¸ÑÑ‚Ñ€Ğ°Ñ‚Ğ¾Ñ€Ğ°")
-            reminders(self.store)
-            from datetime import date
-            today = now().astimezone(MSK).date()
-            for doc in self.vault.documents():
-                if not doc.get("expires"):
-                    continue
-                days = (date.fromisoformat(doc["expires"]) - today).days
-                if days > 30:
-                    continue
-                for uid, role in (self.config("users") or {}).items():
-                    if role != "admin" or not self.vault.can_access(doc["id"], uid, role):
-                        continue
-                    key = f"doc-expiry:{doc['id']}:{uid}:{today.isoformat()}"
-                    with self.store.db() as db:
-                        sent = db.execute("SELECT 1 FROM scheduled WHERE key=?", (key,)).fetchone()
-                    if not sent:
-                        try:
-                            await bot.send_message(int(uid), f"Ğ”Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚ #{doc['id']}: ÑÑ€Ğ¾Ğº Ğ´Ğ¾ {doc['expires']}")
-                            self.store.once(key)
-                        except Exception:
-                            log.warning("ĞÑˆĞ¸Ğ±ĞºĞ° ÑƒĞ²ĞµĞ´Ğ¾Ğ¼Ğ»ĞµĞ½Ğ¸Ñ Ğ¾ ÑÑ€Ğ¾ĞºĞµ Ğ´Ğ¾ĞºÑƒĞ¼ĞµĞ½Ñ‚Ğ°")
-            schedule = self.config("schedule") or {}
-            local = now().astimezone(MSK)
-            daily = schedule.get("mode", "daily") == "daily"
-            eligible = daily or local.weekday() in schedule.get("weekdays", [1, 4])
-            due = eligible and (local.hour, local.minute) >= (schedule.get("hour", 9), schedule.get("minute", 0))
-            period = local.date().isoformat()
-            recipients = set(schedule.get("recipients", []))
-            with self.store.db() as db:
-                owners = {r[0] for r in db.execute("SELECT DISTINCT owner FROM tenders WHERE owner IS NOT NULL AND status IN ('Ğ’ Ñ€Ğ°Ğ±Ğ¾Ñ‚Ğµ','ĞÑƒĞ¶Ğ½Ñ‹ Ğ´Ğ°Ğ½Ğ½Ñ‹Ğµ','ĞĞ° ÑĞ¾Ğ³Ğ»Ğ°ÑĞ¾Ğ²Ğ°Ğ½Ğ¸Ğ¸','ĞšĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚ Ğ³Ğ¾Ñ‚Ğ¾Ğ²')")}
-            for uid in recipients | owners:
-                if not self.allowed(uid, "read"):
-                    continue
-                try:
-                    events = self.store.events(uid)
-                    summary = []
-                    for e in events:
-                        card = json.loads(e["data"])
-                        urgent = False
-                        deadline = parse_time(card.get("deadline"))
-                        if deadline:
-                            urgent = 0 < (deadline-now()).total_seconds() < 48*3600
-                        if e["kind"] == "ĞĞ¾Ğ²Ñ‹Ğ¹":
-                            if uid not in recipients:
-                                continue
-                            if not matches(card, self.config("filters") or {}):
-                                self.store.delivered(e["id"], uid)
-                            elif urgent:
-                                await self.send_card(bot, uid, e["tender_id"])
-                                self.store.delivered(e["id"], uid)
-                            elif due:
-                                summary.append(e)
-                        elif e["status"] in ("Ğ’ Ñ€Ğ°Ğ±Ğ¾Ñ‚Ğµ", "ĞÑƒĞ¶Ğ½Ñ‹ Ğ´Ğ°Ğ½Ğ½Ñ‹Ğµ", "ĞĞ° ÑĞ¾Ğ³Ğ»Ğ°ÑĞ¾Ğ²Ğ°Ğ½Ğ¸Ğ¸", "ĞšĞ¾Ğ¼Ğ¿Ğ»ĞµĞºÑ‚ Ğ³Ğ¾Ñ‚Ğ¾Ğ²"):
-                            if uid not in recipients and e["owner"] != uid:
-                                continue
-                            fields = json.loads(e["payload"]).get("changed_fields", [])
-                            detail = ", ".join(fields) or ""
-                            await self.send_text(bot, uid, f"{e['kind']} Â· #{e['tender_id']}\n{card['title']}\n{detail}\n/changes {e['tender_id']}")
-                            self.store.delivered(e["id"], uid)
-                        else:
-                            self.store.delivered(e["id"], uid)
-                    key = f"digest:{uid}:{period}"
-                    with self.store.db() as db:
-                        sent = db.execute("SELECT 1 FROM scheduled WHERE key=?", (key,)).fetchone()
-                    if uid in recipients and due and not sent:
-                        stale = [r["source"] for r in self.store.health_rows() if r["error"]]
-                        text = "ĞŸĞ¾Ğ´Ğ±Ğ¾Ñ€ĞºĞ° Ñ‚ĞµĞ½Ğ´ĞµÑ€Ğ¾Ğ²\n" + ("\n".join(f"#{e['tender_id']} {json.loads(e['data'])['title']}" for e in summary) or "ĞĞ¾Ğ²Ñ‹Ñ… Ğ¿Ğ¾Ğ´Ñ…Ğ¾Ğ´ÑÑ‰Ğ¸Ñ… Ñ‚ĞµĞ½Ğ´ĞµÑ€Ğ¾Ğ² Ğ½ĞµÑ‚")
-                        if stale:
-                            text += "\nĞĞµ Ğ¾Ğ±Ğ½Ğ¾Ğ²Ğ»ÑÑÑ‚ÑÑ: " + ", ".join(stale)
-                        await self.send_text(bot, uid, text)
-                        for start in range(0, len(summary), 30):
-                            group = summary[start:start+30]
-                            keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(
-                                f"ĞšĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞºĞ° #{e['tender_id']}", callback_data=f"view:{e['tender_id']}")] for e in group])
-                            await bot.send_message(uid, "ĞÑ‚ĞºÑ€Ñ‹Ñ‚ÑŒ ĞºĞ°Ñ€Ñ‚Ğ¾Ñ‡ĞºĞ¸", reply_markup=keyboard)
-                        for e in summary:
-                            self.store.delivered(e["id"], uid)
-                        self.store.once(key)
-                except Exception:
-                    log.warning("ĞÑˆĞ¸Ğ±ĞºĞ° Ğ´Ğ¾ÑÑ‚Ğ°Ğ²ĞºĞ¸ ÑƒĞ²ĞµĞ´Ğ¾Ğ¼Ğ»ĞµĞ½Ğ¸Ğ¹")
-
-
-def validate_setting(key, value, actor):
-    if not isinstance(value, dict):
-        raise ValueError("ĞÑƒĞ¶ĞµĞ½ JSON Ğ¾Ğ±ÑŠĞµĞºÑ‚")
-    if key == "users":
-        if value.get(str(actor)) != "admin" or any(r not in ROLES for r in value.values()):
-            raise ValueError("Ğ¡Ğ¾Ñ…Ñ€Ğ°Ğ½Ğ¸Ñ‚Ğµ Ñ€Ğ¾Ğ»ÑŒ admin Ğ´Ğ»Ñ Ñ‚ĞµĞºÑƒÑ‰ĞµĞ³Ğ¾ Ğ¿Ğ¾Ğ»ÑŒĞ·Ğ¾Ğ²Ğ°Ñ‚ĞµĞ»Ñ")
-        for uid in value:
-            if int(uid) <= 0:
-                raise ValueError("ĞĞµĞ²ĞµÑ€Ğ½Ñ‹Ğ¹ Telegram ID")
-    if key == "schedule":
-        if value.get("mode") not in ("daily", "twice_weekly") or not 0 <= value.get("hour", 9) <= 23 or not 0 <= value.get("minute", 0) <= 59:
-            raise ValueError("ĞĞµĞ²ĞµÑ€Ğ½Ğ¾Ğµ Ñ€Ğ°ÑĞ¿Ğ¸ÑĞ°Ğ½Ğ¸Ğµ")
-        if any(d not in range(7) for d in value.get("weekdays", [])):
-            raise ValueError("Ğ”Ğ½Ğ¸ Ğ½ĞµĞ´ĞµĞ»Ğ¸ Ğ¾Ñ‚ 0 Ğ´Ğ¾ 6")
-
-
-def main():
-    logging.basicConfig(level=logging.WARNING)
-    # Avoid HTTP debug logs containing Telegram bot tokens.
-    logging.getLogger("httpx").setLevel(logging.CRITICAL)
-    logging.getLogger("telegram").setLevel(logging.WARNING)
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    if not token:
-        raise SystemExit("Ğ—Ğ°Ğ´Ğ°Ğ¹Ñ‚Ğµ TELEGRAM_BOT_TOKEN")
-    service = Service()
-    app = Application.builder().token(token).build()
-    commands = "start demo sample demopack list card changes duplicates history docs health skip status import set register vault doclink inbox accept fetch scan review price approve prepare ready submitted result".split()
-    for cmd in commands:
-        app.add_handler(CommandHandler(cmd, service.command))
-    app.add_handler(CallbackQueryHandler(service.demo_callback, pattern=r"^demo:"))
-    app.add_handler(CallbackQueryHandler(service.callback, pattern=r"^(docs|work|skip|link|view):\d+$"))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, service.incoming))
-    app.job_queue.run_repeating(service.poll_sources, interval=60, first=2)
-    app.job_queue.run_repeating(service.tick, interval=60, first=3)
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
-
-
-if __name__ == "__main__":
-    main()
+Bˆ›ÜˆÛY[ˆÛÛ[X[™Î‚ˆ\˜YÚ[™\ŠÛÛ[X[™[™\ŠÛYÙ\šXÙK˜ÛÛ[X[™
+JBˆ\˜YÚ[™\ŠØ[˜XÚÔ]Y\R[™\ŠÙ\šXÙK™[[×ØØ[˜XÚË]\›\ˆ—™[[ÎˆŠJBˆ\˜YÚ[™\ŠØ[˜XÚÔ]Y\R[™\ŠÙ\šXÙK˜Ø[˜XÚË]\›\ˆ—ŠØÜßÛÜšßÚÚ\[šßšY]ÊN—
+ÉŠJBˆ\˜YÚ[™\ŠY\ÜØYÙR[™\Šš[\œË•V	ˆ™š[\œËÓÓSPS‘Ù\šXÙKš[˜ÛÛZ[™ÊJBˆ\š›Ø—Ü]Y]YKœ[—Ü™\X][™ÊÙ\šXÙKœÛÜÛİ\˜Ù\Ë[\˜[MŒš\œİLŠBˆ\š›Ø—Ü]Y]YKœ[—Ü™\X][™ÊÙ\šXÙKXÚË[\˜[MŒš\œİLÊBˆ\œ[—ÜÛ[™Ê[İÙYİ\]\ÏU\]KSÕTTÊB‚‚šYˆ×Û˜[YW×ÈOH—×ÛXZ[—×È‚ˆXZ[Š
+B
