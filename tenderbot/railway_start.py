@@ -79,6 +79,16 @@ def main():
         os.environ["BOT_CONFIG"] = str(root / "config.json")
         os.environ["BOT_DB"] = str(root / "bot.sqlite")
         os.environ["BOT_VAULT"] = str(root / "vault")
+        if selected == "telegram-live":
+            from .store import Store
+            runtime_store = Store(os.environ["BOT_DB"])
+            stored_sources = runtime_store.setting("config:sources", {})
+            merged_sources = dict(stored_sources) if isinstance(stored_sources, dict) else {}
+            merged_sources.update(cfg.get("sources", {}))
+            runtime_store.set_setting("config:sources", merged_sources)
+            active = [f"{name}:{source.get('kind')}" for name, source in merged_sources.items()
+                      if source.get("enabled")]
+            print("Active sources: " + ", ".join(active), flush=True)
     if os.environ.get("PORT"):
         threading.Thread(target=serve, daemon=True).start()
     from .bot import main as run_bot
