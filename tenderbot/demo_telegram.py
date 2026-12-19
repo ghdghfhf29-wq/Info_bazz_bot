@@ -6,10 +6,57 @@ from pathlib import Path
 from .demo import Demo, write_json
 
 
+def parse_admin_ids(value):
+    values = value if isinstance(value, (list, tuple, set)) else str(value).split(",")
+    result = []
+    for item in values:
+        try:
+            user_id = int(str(item).strip())
+        except (TypeError, ValueError):
+            raise ValueError("TELEGRAM_ADMIN_ID должен содержать числовые ID через запятую") from None
+        if user_id <= 0:
+            raise ValueError("Telegram ID должен быть положительным")
+        if user_id not in result:
+            result.append(user_id)
+    if not result:
+        raise ValueError("Нужен хотя бы один Telegram ID администратора")
+    return result
+
+
+def configure_runtime(cfg, admin_ids=None):
+    if admin_ids:
+        users = cfg.setdefault("users", {})
+        for user_id in parse_admin_ids(admin_ids):
+            users[str(user_id)] = "admin"
+        schedule = cfg.setdefault("schedule", {})
+        recipients = list(schedule.get("recipients", []))
+        for user_id in parse_admin_ids(admin_ids):
+            if user_id not in recipients:
+                recipients.append(user_id)
+        schedule["recipients"] = recipients
+
+    if os.environ.get("BIDZAAR_FEED_URL", "").strip():
+        sources = cfg.setdefault("sources", {})
+        source = sources.setdefault("bidzaar", {})
+        source.update({
+            "kind": "bidzaar_supplier",
+            "enabled": True,
+            "url_env": "BIDZAAR_FEED_URL",
+            "page_size": 100,
+            "max_pages": 100,
+            "interval_minutes": 60,
+            "minimum_interval_minutes": 60,
+        })
+        company = cfg.setdefault("company", {})
+        hosts = company.setdefault("attachment_hosts", [])
+        if "bidzaar.com" not in hosts:
+            hosts.append("bidzaar.com")
+    return cfg
+
+
 def prepare_directory(directory, user_id):
     root = Path(directory).resolve()
-    if user_id <= 0:
-        raise ValueError("Нужен положительный Telegram ID")
+    user_ids = parse_admin_ids(user_id)
     demo = Demo(root)
     feeds = {}
     for row in demo.store.list_tenders(100):
@@ -21,12 +68,13 @@ def prepare_directory(directory, user_id):
         path = root / "feeds" / f"{i}.json"
         write_json(path, cards)
         sources[name] = {"kind": "demo", "enabled": True, "file": str(path), "interval_minutes": 60}
-    cfg = {"demo_mode": True, "users": {str(user_id): "admin"},
+    cfg = {"demo_mode": True, "users": {str(uid): "admin" for uid in user_ids},
            "schedule": {"mode": "daily", "hour": 9, "minute": 0, "weekdays": [1, 4],
-                        "recipients": [user_id]},
+                        "recipients": user_ids},
            "filters": {"keywords": [], "exclude": [], "min_hours": 0},
            "company": {"margin": 0.15, "regions": [], "work_types": [], "attachment_hosts": []},
            "sources": sources}
+    configure_runtime(cfg, user_ids)
     write_json(root / "config.json", cfg)
     return root
 

@@ -42,23 +42,13 @@
   },
   "sources": {
     "bidzaar": {
-      "kind": "mapped",
+      "kind": "bidzaar_supplier",
       "enabled": false,
       "url_env": "BIDZAAR_FEED_URL",
-      "token_env": "BIDZAAR_TOKEN",
-      "token_required": true,
+      "page_size": 100,
+      "max_pages": 100,
       "interval_minutes": 60,
-      "minimum_interval_minutes": 60,
-      "list_path": "items",
-      "field_map": {
-        "procedure": "procedure",
-        "lot": "lot",
-        "title": "title",
-        "url": "url",
-        "deadline": "deadline",
-        "price": "price",
-        "attachments": "attachments"
-      }
+      "minimum_interval_minutes": 60
     },
     "b2b_center": {
       "kind": "imap",

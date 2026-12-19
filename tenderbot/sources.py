@@ -6,8 +6,10 @@ import imaplib
 import json
 import os
 import re
-from urllib.parse import urlparse
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 import httpx
+from .core import now
 
 
 def secret(name, required=True):
@@ -38,6 +40,134 @@ async def fetch_json(cfg):
     if not isinstance(records, list):
         raise ValueError("Лента должна содержать массив items")
     return records
+
+
+def parse_bidzaar_time(value):
+    dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def format_bidzaar_time(value):
+    return value.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def bidzaar_record(row):
+    link = https_url(str(row.get("link") or ""), ["bidzaar.com", "www.bidzaar.com"])
+    number = str(row.get("number") or "").strip()
+    if not number:
+        number = urlparse(link).path.rstrip("/").rsplit("/", 1)[-1]
+
+    attachments = []
+    files = row.get("files") or []
+    if isinstance(files, list):
+        candidates = files
+    else:
+        candidates = []
+    if not candidates:
+        candidates = [{"url": item} for item in (row.get("fileUrls") or [])]
+    for item in candidates:
+        if isinstance(item, str):
+            item = {"url": item}
+        if not isinstance(item, dict) or not item.get("url"):
+            continue
+        try:
+            file_url = https_url(str(item["url"]), ["bidzaar.com", "www.bidzaar.com"])
+        except ValueError:
+            continue
+        attachments.append({"name": str(item.get("name") or "Документ Bidzaar"), "url": file_url})
+
+    addresses = row.get("deliveryAddresses") or []
+    if not isinstance(addresses, list):
+        addresses = [addresses]
+    tags = row.get("tags") or []
+    if not isinstance(tags, list):
+        tags = [tags]
+    goods = row.get("goods") or []
+    goods_names = [str(item.get("name")) for item in goods
+                   if isinstance(item, dict) and item.get("name")]
+    title = str(row.get("name") or row.get("description") or f"Закупка Bidzaar {number}")
+    publisher = row.get("publisherName") or row.get("legalName")
+    region = ", ".join(str(address) for address in addresses if address)
+    work_type = ", ".join(str(tag) for tag in tags if tag)
+    return {
+        "procedure": number,
+        "lot": "0",
+        "title": title,
+        "url": link,
+        "description": row.get("description"),
+        "customer": publisher,
+        "organizer": row.get("legalName") or publisher,
+        "region": region,
+        "location": region,
+        "work_type": work_type,
+        "object": ", ".join(goods_names) or row.get("description"),
+        "goods": goods,
+        "procedure_type": "Коммерческая закупка",
+        "deadline": row.get("acceptanceEndDate"),
+        "price": row.get("price"),
+        "currency": row.get("currency"),
+        "publish_date": row.get("publishDate"),
+        "last_modified": row.get("lastModified"),
+        "source_status": row.get("status"),
+        "type_of_change": row.get("typeOfChange"),
+        "attachments": attachments,
+    }
+
+
+async def bidzaar_supplier(cfg):
+    """Fetch the public Bidzaar supplier feed, following its lastModified cursor."""
+    raw_url = https_url(secret(cfg["url_env"]), ["bidzaar.com", "www.bidzaar.com"])
+    parsed = urlsplit(raw_url)
+    if not re.fullmatch(r"/api/aggregator-integrator/supplier/[0-9a-fA-F-]{36}/procedures/(purchases|sales|registries)", parsed.path):
+        raise ValueError("Неверный URL ленты Bidzaar")
+    page_size = int(cfg.get("page_size", 100))
+    max_pages = int(cfg.get("max_pages", 100))
+    if not 1 <= page_size <= 1000 or max_pages < 1:
+        raise ValueError("Проверьте page_size и max_pages Bidzaar")
+
+    query = parse_qsl(parsed.query, keep_blank_values=True)
+    raw_from_date = next((value for key, value in query if key.casefold() == "fromdate"), None)
+    if raw_from_date:
+        cursor = parse_bidzaar_time(raw_from_date)
+    else:
+        cursor = now() - timedelta(days=14)
+    # Bidzaar limits this endpoint to a rolling 14-day window.
+    oldest_allowed = now() - timedelta(days=14)
+    if cursor < oldest_allowed:
+        cursor = oldest_allowed
+
+    retained = [(key, value) for key, value in query
+                if key.casefold() not in {"fromdate", "pagesize", "pagenumber"}]
+    records, seen_cursors = [], set()
+    async with httpx.AsyncClient(timeout=45, follow_redirects=False) as client:
+        for _ in range(max_pages):
+            params = retained + [("PageSize", str(page_size)), ("FromDate", format_bidzaar_time(cursor))]
+            request_url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path,
+                                     urlencode(params), parsed.fragment))
+            response = await client.get(request_url)
+            response.raise_for_status()
+            rows = response.json()
+            if not isinstance(rows, list):
+                raise ValueError("Лента Bidzaar должна возвращать массив")
+            if not rows:
+                return records
+            if any(not isinstance(row, dict) for row in rows):
+                raise ValueError("Некорректная запись в ленте Bidzaar")
+            records.extend(bidzaar_record(row) for row in rows)
+            last_modified = rows[-1].get("lastModified")
+            if not last_modified:
+                raise ValueError("В ответе Bidzaar нет lastModified для продолжения выдачи")
+            next_cursor = parse_bidzaar_time(last_modified) + timedelta(microseconds=1)
+            if next_cursor <= cursor:
+                raise ValueError("Курсор lastModified Bidzaar не продвигается")
+            cursor_key = format_bidzaar_time(next_cursor)
+            if cursor_key in seen_cursors:
+                raise ValueError("Bidzaar повторил курсор lastModified")
+            seen_cursors.add(cursor_key)
+            cursor = next_cursor
+    raise ValueError("Bidzaar не завершил выдачу в установленном лимите страниц")
 
 
 def read_mail(cfg):
@@ -83,6 +213,8 @@ async def collect(cfg):
         if not isinstance(rows, list) or any(not r.get("demo") for r in rows):
             raise ValueError("Демо-лента должна содержать только демоданные")
         return rows
+    if cfg["kind"] == "bidzaar_supplier":
+        return await bidzaar_supplier(cfg)
     if cfg["kind"] == "tenderpro":
         return await tenderpro(cfg)
     if cfg["kind"] == "mapped":

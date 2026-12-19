@@ -56,17 +56,17 @@ def main():
         serve()
         return
     if selected == "telegram-demo":
-        from .demo_telegram import prepare_directory
-        user = int(os.environ["TELEGRAM_ADMIN_ID"])
+        from .demo_telegram import configure_runtime, parse_admin_ids, prepare_directory, write_json
+        admin_ids = parse_admin_ids(os.environ["TELEGRAM_ADMIN_ID"])
         base = Path(os.environ.get("BOT_DATA_DIR", "/app/data")).resolve()
         root = base / "telegram-demo"
         if not root.exists() or not any(root.iterdir()):
-            prepare_directory(root, user)
+            prepare_directory(root, admin_ids)
         elif not (root / ".tenderbot-demo").is_file():
             raise SystemExit("Каталог данных не принадлежит демо")
         cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
-        if str(user) not in cfg["users"]:
-            raise SystemExit("Telegram ID отличается от сохранённой конфигурации")
+        configure_runtime(cfg, admin_ids)
+        write_json(root / "config.json", cfg)
         os.environ["BOT_CONFIG"] = str(root / "config.json")
         os.environ["BOT_DB"] = str(root / "bot.sqlite")
         os.environ["BOT_VAULT"] = str(root / "vault")
