@@ -159,7 +159,7 @@ async def bidzaar_supplier(cfg):
         raise ValueError("Проверьте page_size и max_pages Bidzaar")
 
     query = parse_qsl(parsed.query, keep_blank_values=True)
-    raw_from_date = next((value for key, value in query if key.casefold() == "fromdate"), None)
+    raw_from_date = cfg.get("from_date") or next((value for key, value in query if key.casefold() == "fromdate"), None)
     if raw_from_date:
         cursor = parse_bidzaar_time(raw_from_date)
     else:
@@ -173,7 +173,7 @@ async def bidzaar_supplier(cfg):
                 if key.casefold() not in {"fromdate", "pagesize", "pagenumber"}]
     records, seen_cursors = [], set()
     async with httpx.AsyncClient(timeout=45, follow_redirects=False) as client:
-        for _ in range(max_pages):
+        for page_number in range(max_pages):
             params = retained + [("PageSize", str(page_size)), ("FromDate", format_bidzaar_time(cursor))]
             request_url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path,
                                      urlencode(params), parsed.fragment))
@@ -183,6 +183,8 @@ async def bidzaar_supplier(cfg):
             if not rows:
                 return records
             records.extend(bidzaar_record(row) for row in rows)
+            if (page_number + 1) % 10 == 0:
+                log.info("Bidzaar: загружено страниц %d, записей %d", page_number + 1, len(records))
             if len(rows) < page_size:
                 return records
             last_modified = rows[-1].get("lastModified")
@@ -263,7 +265,13 @@ async def check_source(store, name, cfg, notify_admin=None, company=None, vault=
     if not cfg.get("enabled"):
         return
     try:
-        records = await collect(cfg)
+        source_cfg = cfg
+        cursor_key = f"source_cursor:{name}"
+        if cfg.get("kind") == "bidzaar_supplier":
+            cursor = store.setting(cursor_key)
+            if cursor:
+                source_cfg = dict(cfg, from_date=cursor)
+        records = await collect(source_cfg)
         for record in records:
             tid, changed = store.ingest(name, record)
             if changed and company is not None:
@@ -278,6 +286,11 @@ async def check_source(store, name, cfg, notify_admin=None, company=None, vault=
                 if hosts:
                     files = await save_attachments(vault, tid, record, hosts)
                     store.set_setting(f"files:{tid}", files)
+        if cfg.get("kind") == "bidzaar_supplier":
+            modified = [parse_bidzaar_time(record["last_modified"]) for record in records
+                        if record.get("last_modified")]
+            if modified:
+                store.set_setting(cursor_key, format_bidzaar_time(max(modified) + timedelta(seconds=1)))
         store.health(name)
         log.info("Источник %s обновлён, записей: %d", name, len(records))
         return True

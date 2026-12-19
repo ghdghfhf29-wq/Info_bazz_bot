@@ -740,7 +740,7 @@ def main():
         for name, source in (service.config("sources") or {}).items():
             if source.get("kind") == "bidzaar_supplier":
                 service.store.set_setting("source_next:" + name, None)
-        await service.poll_sources(SimpleNamespace(bot=application.bot))
+        application.create_task(service.poll_sources(SimpleNamespace(bot=application.bot)))
 
     app = Application.builder().token(token).post_init(initial_sync).build()
     commands = "start demo sample demopack list card changes duplicates history docs health skip status import set register vault doclink inbox accept fetch scan review price approve prepare ready submitted result".split()
