@@ -257,7 +257,8 @@ async def check_source(store, name, cfg, notify_admin=None, company=None, vault=
     except Exception as exc:
         # Error types are safe to log. URLs and response bodies may contain secrets.
         error = type(exc).__name__
-        log.warning("Источник %s не обновлён: %s", name, error)
+        detail = re.sub(r"https?://\S+", "<url>", str(exc)).replace("\n", " ")[:120]
+        log.warning("Источник %s не обновлён: %s (%s)", name, error, detail)
         store.health(name, error)
         row = next(r for r in store.health_rows() if r["source"] == name)
         if row["failures"] == 3 and notify_admin:
