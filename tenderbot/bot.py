@@ -737,6 +737,9 @@ def main():
     service = Service()
     async def initial_sync(application):
         from types import SimpleNamespace
+        for name, source in (service.config("sources") or {}).items():
+            if source.get("kind") == "bidzaar_supplier":
+                service.store.set_setting("source_next:" + name, None)
         await service.poll_sources(SimpleNamespace(bot=application.bot))
 
     app = Application.builder().token(token).post_init(initial_sync).build()
