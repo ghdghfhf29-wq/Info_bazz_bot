@@ -14,7 +14,7 @@ from .workflow import (card_text, set_price, approve_price, save_requirements, r
                        reminders, save_attachments, win_chance, assess_card, risk_report, market_range, historical_chance, check_price_spec, review_fingerprint)
 
 log = logging.getLogger("tenderbot")
-PUBLIC_READ_COMMANDS = {"start", "help", "list", "card", "docs", "link"}
+PUBLIC_READ_COMMANDS = {"start", "help", "list", "card", "docs", "link", "view", "demo", "sample"}
 
 
 def public_read_enabled():
@@ -96,6 +96,7 @@ class Service:
         t = self.store.tender(tid)
         text = card_text(t)
         if t["data"].get("demo"):
+            text = "⚠️ ДЕМО-КАРТОЧКА · данные вымышлены\n\n" + text
             for label, icon in (("Статус:", "📌"), ("Источник:", "📡"), ("Заказчик:", "🏢"),
                                 ("Дедлайн:", "⏰"), ("Цена:", "💰"), ("Рекомендация:", "✅")):
                 text = text.replace("\n" + label, "\n" + icon + " " + label)
@@ -106,6 +107,13 @@ class Service:
         cards = self.demo_cards()
         if not cards:
             await bot.send_message(uid, "Демонстрационных закупок пока нет.")
+            return
+        if public_read_enabled() and not self.allowed(uid, "work"):
+            rows = [[InlineKeyboardButton(f"ДЕМО · #{row['id']} · {json.loads(row['data'])['title'][:38]}",
+                                          callback_data=f"view:{row['id']}")]
+                    for row in sorted(cards, key=lambda item: item["id"])[:30]]
+            await bot.send_message(uid, "ДЕМО-КАРТОЧКИ\nВсе закупки в этом списке вымышлены.",
+                                   reply_markup=InlineKeyboardMarkup(rows))
             return
         rows = [[InlineKeyboardButton("Выбрать закупку", callback_data="demo:list")],
                 [InlineKeyboardButton("Импорт примера", callback_data="demo:import"),
@@ -156,12 +164,13 @@ class Service:
             if len(args) < minimum.get(cmd, 0):
                 await reply(f"Укажите параметры команды /{cmd}. Список команд /start")
                 return
-            if cmd == "start" and self.demo_cards():
+            if cmd == "start" and self.demo_cards() and not public_read_enabled():
                 await self.demo_menu(context.bot, uid)
                 return
             if cmd in ("start", "help") and public_read_enabled() and not self.allowed(uid, "work"):
                 await reply("Открытая лента закупок Bidzaar\n/list — свежие закупки\n"
-                            "/card ID — карточка закупки\n/docs ID — документы и ссылки")
+                            "/card ID — карточка закупки\n/docs ID — документы и ссылки\n"
+                            "/demo — демонстрационные карточки, они помечены ДЕМО")
                 return
             if cmd in ("start", "help"):
                 await reply("Тендеры\n/list — последние карточки\n/card ID — карточка\n/docs ID — документы\n"
@@ -176,9 +185,11 @@ class Service:
             if cmd == "list":
                 rows = self.store.list_tenders()
                 keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(
-                    f"#{r['id']} · {json.loads(r['data'])['title'][:45]}", callback_data=f"view:{r['id']}")] for r in rows]) if rows else None
+                    f"{'ДЕМО · ' if json.loads(r['data']).get('demo') else ''}#{r['id']} · {json.loads(r['data'])['title'][:38]}",
+                    callback_data=f"view:{r['id']}")] for r in rows]) if rows else None
                 await self.send_text(context.bot, uid, "\n".join(
-                    f"#{r['id']} {json.loads(r['data'])['title']} · {r['status']}" for r in rows) or "Карточек нет", keyboard)
+                    f"{'ДЕМО · ' if json.loads(r['data']).get('demo') else ''}#{r['id']} "
+                    f"{json.loads(r['data'])['title']} · {r['status']}" for r in rows) or "Карточек пока нет", keyboard)
                 return
             if cmd == "health":
                 await self.send_text(context.bot, uid, json.dumps(self.store.health_rows(), ensure_ascii=False, indent=2) or "Проверок ещё не было")

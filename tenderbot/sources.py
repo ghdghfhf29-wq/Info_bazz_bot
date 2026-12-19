@@ -56,6 +56,34 @@ def format_bidzaar_time(value):
     return value.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
+def bidzaar_rows(payload):
+    """Accept both the documented JSON array and common API response wrappers."""
+    if isinstance(payload, list):
+        if any(not isinstance(row, dict) for row in payload):
+            raise ValueError("Некорректная запись в ленте Bidzaar")
+        return payload
+    if isinstance(payload, dict):
+        preferred = ("items", "data", "results", "result", "procedures", "purchases", "value", "records", "content")
+        for key in preferred:
+            if key in payload and isinstance(payload[key], (list, dict)):
+                try:
+                    return bidzaar_rows(payload[key])
+                except ValueError:
+                    pass
+        for value in payload.values():
+            if isinstance(value, list) and all(isinstance(row, dict) for row in value):
+                return value
+        for value in payload.values():
+            if isinstance(value, dict):
+                rows = bidzaar_rows(value)
+                if rows is not None:
+                    return rows
+        if not payload:
+            return []
+        raise ValueError("Ответ Bidzaar — JSON-объект, ключи: " + ",".join(map(str, payload.keys()))[:120])
+    raise ValueError("Ответ Bidzaar должен быть массивом записей")
+
+
 def bidzaar_record(row):
     link = https_url(str(row.get("link") or ""), ["bidzaar.com", "www.bidzaar.com"])
     number = str(row.get("number") or "").strip()
@@ -151,13 +179,9 @@ async def bidzaar_supplier(cfg):
                                      urlencode(params), parsed.fragment))
             response = await client.get(request_url)
             response.raise_for_status()
-            rows = response.json()
-            if not isinstance(rows, list):
-                raise ValueError("Лента Bidzaar должна возвращать массив")
+            rows = bidzaar_rows(response.json())
             if not rows:
                 return records
-            if any(not isinstance(row, dict) for row in rows):
-                raise ValueError("Некорректная запись в ленте Bidzaar")
             records.extend(bidzaar_record(row) for row in rows)
             last_modified = rows[-1].get("lastModified")
             if not last_modified:

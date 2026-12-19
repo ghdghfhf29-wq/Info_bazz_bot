@@ -80,24 +80,17 @@ def prepare_directory(directory, user_id):
 
 
 def prepare_live_directory(directory, user_id):
-    """Create a clean runtime config without seeding synthetic demo records."""
+    """Create a live feed config alongside clearly marked synthetic demo cards."""
     root = Path(directory).resolve()
     user_ids = parse_admin_ids(user_id)
-    root.mkdir(parents=True, exist_ok=True)
-    marker = root / ".tenderbot-live"
-    if any(root.iterdir()) and not marker.is_file():
+    if not root.exists() or not any(root.iterdir()):
+        prepare_directory(root, user_ids)
+        (root / ".tenderbot-demo").unlink(missing_ok=True)
+        (root / ".tenderbot-live").write_text("live feed + marked demo cards", encoding="utf-8")
+    elif not (root / ".tenderbot-live").is_file():
         raise ValueError("Каталог данных не принадлежит live-режиму")
-    marker.write_text("live feed only", encoding="utf-8")
-    cfg = {
-        "demo_mode": False,
-        "users": {str(uid): "admin" for uid in user_ids},
-        "schedule": {"mode": "daily", "hour": 9, "minute": 0,
-                     "weekdays": [1, 4], "recipients": user_ids},
-        "filters": {"keywords": [], "exclude": [], "min_hours": 0},
-        "company": {"margin": 0.15, "regions": [], "work_types": [],
-                    "attachment_hosts": []},
-        "sources": {},
-    }
+    cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
+    cfg["demo_mode"] = False
     configure_runtime(cfg, user_ids)
     write_json(root / "config.json", cfg)
     return root
