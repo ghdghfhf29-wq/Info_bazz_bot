@@ -10,7 +10,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 import httpx
-from .core import now
+from .core import now, matches
 
 log = logging.getLogger("tenderbot")
 
@@ -267,7 +267,7 @@ async def collect(cfg):
     raise ValueError("Неизвестный тип источника")
 
 
-async def check_source(store, name, cfg, notify_admin=None, company=None, vault=None):
+async def check_source(store, name, cfg, notify_admin=None, company=None, vault=None, filters=None):
     if not cfg.get("enabled"):
         return
     try:
@@ -278,7 +278,11 @@ async def check_source(store, name, cfg, notify_admin=None, company=None, vault=
             if cursor:
                 source_cfg = dict(cfg, from_date=cursor)
         records = await collect(source_cfg)
+        skipped = 0
         for record in records:
+            if cfg.get("kind") == "bidzaar_supplier" and filters is not None and not matches(record, filters):
+                skipped += 1
+                continue
             tid, changed = store.ingest(name, record)
             if changed and company is not None:
                 from .workflow import assess_card
@@ -299,8 +303,17 @@ async def check_source(store, name, cfg, notify_admin=None, company=None, vault=
                         if record.get("last_modified")]
             if modified:
                 store.set_setting(cursor_key, format_bidzaar_time(max(modified) + timedelta(seconds=1)))
+            if filters is not None:
+                cleanup = store.archive_irrelevant_tenders(name, filters)
+                if cleanup["archived"] or cleanup["restored"]:
+                    log.info("Лента %s: убрано из выдачи %d, возвращено %d карточек",
+                             name, len(cleanup["archived"]), len(cleanup["restored"]))
         store.health(name)
-        log.info("Источник %s обновлён, записей: %d", name, len(records))
+        if cfg.get("kind") == "bidzaar_supplier" and filters is not None:
+            log.info("Источник %s обновлён, записей: %d, пропущено фильтром: %d",
+                     name, len(records), skipped)
+        else:
+            log.info("Источник %s обновлён, записей: %d", name, len(records))
         return True
     except Exception as exc:
         # Error types are safe to log. URLs and response bodies may contain secrets.

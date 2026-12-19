@@ -675,7 +675,9 @@ class Service:
                                int(cfg.get("minimum_interval_minutes", 1)))
                 # Persist before calling the source so a restart respects the interval.
                 self.store.set_setting(key, (now() + timedelta(minutes=interval)).isoformat())
-                ok = await check_source(self.store, name, cfg, admins, self.config("company"), self.vault)
+                source_filters = self.tender_filters() if cfg.get("kind") == "bidzaar_supplier" else None
+                ok = await check_source(self.store, name, cfg, admins, self.config("company"), self.vault,
+                                        filters=source_filters)
                 delay = interval
                 if not ok:
                     row = next((r for r in self.store.health_rows() if r["source"] == name), {})
@@ -814,11 +816,11 @@ def main():
         # feed scan cannot block /start and /list during startup.
 
     app = Application.builder().token(token).post_init(initial_sync).build()
-    commands = "start demo sample demopack list card changes duplicates history docs health skip status import set register vault doclink inbox accept fetch scan review price approve prepare ready submitted result".split()
+    commands = "start demo sample demopack list card changes duplicates history docs goods health skip status import set register vault doclink inbox accept fetch scan review price approve prepare ready submitted result".split()
     for cmd in commands:
         app.add_handler(CommandHandler(cmd, service.command))
     app.add_handler(CallbackQueryHandler(service.demo_callback, pattern=r"^demo:"))
-    app.add_handler(CallbackQueryHandler(service.callback, pattern=r"^(docs|work|skip|link|view):\d+$"))
+    app.add_handler(CallbackQueryHandler(service.callback, pattern=r"^(docs|goods|work|skip|link|view):\d+$"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, service.incoming))
     app.job_queue.run_repeating(service.poll_sources, interval=60, first=2)
     app.job_queue.run_repeating(service.tick, interval=60, first=3)

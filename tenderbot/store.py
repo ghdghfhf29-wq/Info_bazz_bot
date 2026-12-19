@@ -2,7 +2,7 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from .core import canonical_hash, now, STATUSES, evaluate, parse_time
+from .core import canonical_hash, now, STATUSES, evaluate, parse_time, matches
 
 
 def dump(value):
@@ -20,7 +20,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS tenders(id INTEGER PRIMARY KEY, common_id TEXT UNIQUE,
                 data TEXT NOT NULL, digest TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
                 status TEXT NOT NULL DEFAULT 'Новый', owner INTEGER, reason TEXT,
-                evaluation TEXT, price TEXT, package_version INTEGER, approved_by INTEGER);
+                evaluation TEXT, price TEXT, package_version INTEGER, approved_by INTEGER,
+                archived INTEGER NOT NULL DEFAULT 0);
             CREATE INDEX IF NOT EXISTS tenders_title_fold_idx
                 ON tenders(casefold_text(json_extract(data, '$.title')));
             CREATE INDEX IF NOT EXISTS tenders_customer_fold_idx
@@ -53,6 +54,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY, actor INTEGER, text TEXT, url TEXT,
                 created TEXT, imported INTEGER DEFAULT 0);
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(tenders)")}
+            if "archived" not in columns:
+                db.execute("ALTER TABLE tenders ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
 
     @contextmanager
     def db(self):
@@ -157,7 +161,30 @@ class Store:
 
     def list_tenders(self, limit=15):
         with self.db() as db:
-            return [dict(r) for r in db.execute("SELECT id,status,data,version FROM tenders ORDER BY id DESC LIMIT ?", (limit,))]
+            return [dict(r) for r in db.execute(
+                "SELECT id,status,data,version FROM tenders WHERE archived=0 ORDER BY id DESC LIMIT ?", (limit,))]
+
+    def archive_irrelevant_tenders(self, source, filters):
+        """Hide unworked off-topic cards from one live source, keeping their data recoverable."""
+        archived, restored = [], []
+        with self.db() as db:
+            rows = db.execute(
+                "SELECT id,status,owner,archived,data FROM tenders WHERE json_extract(data, '$.source')=?",
+                (source,)).fetchall()
+            for row in rows:
+                card = json.loads(row["data"])
+                if card.get("demo"):
+                    continue
+                eligible = ((row["status"] == "Новый" and row["owner"] is None)
+                            or row["status"] == "Пропущен")
+                should_archive = eligible and not matches(card, filters)
+                if should_archive and not row["archived"]:
+                    db.execute("UPDATE tenders SET archived=1 WHERE id=?", (row["id"],))
+                    archived.append(row["id"])
+                elif not should_archive and row["archived"]:
+                    db.execute("UPDATE tenders SET archived=0 WHERE id=?", (row["id"],))
+                    restored.append(row["id"])
+        return {"archived": archived, "restored": restored}
 
     def transition(self, tid, status, actor, reason=None, confirmed=False):
         if status not in STATUSES:
