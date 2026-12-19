@@ -53,7 +53,7 @@ def parse_bidzaar_time(value):
 
 
 def format_bidzaar_time(value):
-    return value.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    return value.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "")
 
 
 def bidzaar_rows(payload):
@@ -190,16 +190,16 @@ async def bidzaar_supplier(cfg):
             last_modified = rows[-1].get("lastModified")
             if not last_modified:
                 raise ValueError("В ответе Bidzaar нет lastModified для продолжения выдачи")
-            next_cursor = parse_bidzaar_time(last_modified) + timedelta(microseconds=1)
-            if next_cursor <= cursor:
-                # Some responses round FromDate to whole seconds. Nudge past that second.
-                next_cursor = max(cursor, parse_bidzaar_time(last_modified)) + timedelta(seconds=1)
+            # Bidzaar's documented continuation cursor advances by one second.
+            next_cursor = max(cursor, parse_bidzaar_time(last_modified)) + timedelta(seconds=1)
             cursor_key = format_bidzaar_time(next_cursor)
             if cursor_key in seen_cursors:
                 raise ValueError("Bidzaar повторил курсор lastModified")
             seen_cursors.add(cursor_key)
             cursor = next_cursor
-    raise ValueError("Bidzaar не завершил выдачу в установленном лимите страниц")
+    log.warning("Bidzaar: лимит страниц %d, в этой порции %d записей; продолжение будет при следующей синхронизации",
+                max_pages, len(records))
+    return records
 
 
 def read_mail(cfg):

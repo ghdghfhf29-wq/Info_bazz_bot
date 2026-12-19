@@ -736,11 +736,11 @@ def main():
         raise SystemExit("Задайте TELEGRAM_BOT_TOKEN")
     service = Service()
     async def initial_sync(application):
-        from types import SimpleNamespace
         for name, source in (service.config("sources") or {}).items():
             if source.get("kind") == "bidzaar_supplier":
                 service.store.set_setting("source_next:" + name, None)
-        application.create_task(service.poll_sources(SimpleNamespace(bot=application.bot)))
+        # The repeating job starts after the bot begins polling, so a long initial
+        # feed scan cannot block /start and /list during startup.
 
     app = Application.builder().token(token).post_init(initial_sync).build()
     commands = "start demo sample demopack list card changes duplicates history docs health skip status import set register vault doclink inbox accept fetch scan review price approve prepare ready submitted result".split()

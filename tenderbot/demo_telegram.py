@@ -42,7 +42,9 @@ def configure_runtime(cfg, admin_ids=None):
             "kind": "bidzaar_supplier",
             "enabled": True,
             "url_env": "BIDZAAR_FEED_URL",
-            "page_size": 100,
+            # Use the API's supported maximum to catch up with the selected date
+            # range in a few requests rather than leaving the bot in a long scan.
+            "page_size": 1000,
             "max_pages": 100,
             "interval_minutes": 60,
             "minimum_interval_minutes": 60,
