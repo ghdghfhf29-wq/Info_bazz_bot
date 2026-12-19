@@ -183,12 +183,15 @@ async def bidzaar_supplier(cfg):
             if not rows:
                 return records
             records.extend(bidzaar_record(row) for row in rows)
+            if len(rows) < page_size:
+                return records
             last_modified = rows[-1].get("lastModified")
             if not last_modified:
                 raise ValueError("В ответе Bidzaar нет lastModified для продолжения выдачи")
             next_cursor = parse_bidzaar_time(last_modified) + timedelta(microseconds=1)
             if next_cursor <= cursor:
-                raise ValueError("Курсор lastModified Bidzaar не продвигается")
+                # Some responses round FromDate to whole seconds. Nudge past that second.
+                next_cursor = max(cursor, parse_bidzaar_time(last_modified)) + timedelta(seconds=1)
             cursor_key = format_bidzaar_time(next_cursor)
             if cursor_key in seen_cursors:
                 raise ValueError("Bidzaar повторил курсор lastModified")
