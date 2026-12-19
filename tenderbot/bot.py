@@ -62,54 +62,112 @@ class Service:
             await bot.send_message(uid, chunk, reply_markup=markup if i == len(chunks)-1 else None,
                                    disable_web_page_preview=True)
 
-    def buttons(self, tid):
-        return InlineKeyboardMarkup([
+    def buttons(self, tid, demo=False):
+        rows = [
             [InlineKeyboardButton("Документы", callback_data=f"docs:{tid}"),
              InlineKeyboardButton("Готовим заявку", callback_data=f"work:{tid}")],
             [InlineKeyboardButton("Пропустить", callback_data=f"skip:{tid}"),
              InlineKeyboardButton("Открыть на площадке", callback_data=f"link:{tid}")]
-        ])
+        ]
+        if demo:
+            rows.append([InlineKeyboardButton("Шаги заявки", callback_data=f"demo:flow:{tid}")])
+        return InlineKeyboardMarkup(rows)
+
+    def demo_cards(self):
+        return [r for r in self.store.list_tenders(1000) if json.loads(r["data"]).get("demo")]
 
     async def send_card(self, bot, uid, tid):
-        await self.send_text(bot, uid, card_text(self.store.tender(tid)), self.buttons(tid))
+        t = self.store.tender(tid)
+        text = card_text(t)
+        if t["data"].get("demo"):
+            for label, icon in (("Статус:", "📌"), ("Источник:", "📡"), ("Заказчик:", "🏢"),
+                                ("Дедлайн:", "⏰"), ("Цена:", "💰"), ("Рекомендация:", "✅")):
+                text = text.replace("\n" + label, "\n" + icon + " " + label)
+        await self.send_text(bot, uid, text, self.buttons(tid, t["data"].get("demo", False)))
 
-    async def command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        cmd = update.effective_message.text.split()[0].split("@")[0].lstrip("/")
+    async def demo_menu(self, bot, uid):
+        cards = self.demo_cards()
+        if not cards:
+            await bot.send_message(uid, "Демонстрационных закупок пока нет.")
+            return
+        rows = [[InlineKeyboardButton("Выбрать закупку", callback_data="demo:list")],
+                [InlineKeyboardButton("Импорт примера", callback_data="demo:import"),
+                 InlineKeyboardButton("Регистрация документа", callback_data="demo:register")],
+                [InlineKeyboardButton("Сценарий заявки", callback_data="demo:flowmenu")],
+                [InlineKeyboardButton("Команды", callback_data="demo:help")]]
+        await bot.send_message(uid, f"Демо тендерного бота\nВымышленных закупок: {len(cards)}\n"
+                               "Выберите действие ниже.", reply_markup=InlineKeyboardMarkup(rows))
+
+    async def demo_flow(self, bot, uid, tid):
+        t = self.store.tender(tid)
+        if not t["data"].get("demo"):
+            raise ValueError("Карточка не относится к демо")
+        rows = [[InlineKeyboardButton("1 · Карточка", callback_data=f"demo:run:card:{tid}"),
+                 InlineKeyboardButton("Извещение", callback_data=f"demo:run:sample:{tid}")],
+                [InlineKeyboardButton("2 · Проверить требования", callback_data=f"demo:run:review:{tid}")],
+                [InlineKeyboardButton("3 · Рассчитать цену", callback_data=f"demo:run:price:{tid}")],
+                [InlineKeyboardButton("4 · Утвердить цену", callback_data=f"demo:run:approve:{tid}")],
+                [InlineKeyboardButton("5 · Собрать комплект", callback_data=f"demo:run:prepare:{tid}")],
+                [InlineKeyboardButton("6 · Подтвердить комплект", callback_data=f"demo:run:ready:{tid}")],
+                [InlineKeyboardButton("К меню", callback_data="demo:menu")]]
+        await bot.send_message(uid, f"Демо-заявка #{tid}\nСтатус: {t['status']}\n"
+                               "Выполняйте шаги по порядку.", reply_markup=InlineKeyboardMarkup(rows))
+
+    async def command(self, update: Update, context: ContextTypes.DEFAULT_TYPE, command_override=None, args_override=None):
+        cmd = command_override or update.effective_message.text.split()[0].split("@")[0].lstrip("/")
         permissions = {"start":"read", "list":"read", "card":"read", "docs":"read", "health":"read",
                        "skip":"work", "status":"work", "import":"admin", "set":"admin", "register":"admin",
-                       "demo":"read", "sample":"read", "history":"review", "changes":"read", "duplicates":"review", "vault":"read", "doclink":"read", "inbox":"work", "accept":"review", "fetch":"review", "scan":"review", "review":"review", "price":"review", "approve":"approve",
+                       "help":"read", "demo":"read", "sample":"read", "demopack":"read", "history":"review", "changes":"read", "duplicates":"review", "vault":"read", "doclink":"read", "inbox":"work", "accept":"review", "fetch":"review", "scan":"review", "review":"review", "price":"review", "approve":"approve",
                        "prepare":"review", "ready":"approve", "submitted":"sign", "result":"sign"}
         if not await self.authorize(update, permissions.get(cmd, "read")):
             return
         uid = update.effective_user.id
-        args = context.args
+        args = context.args if args_override is None else args_override
         reply = update.effective_message.reply_text
         try:
-            if cmd == "start":
+            if cmd in ("import", "register") and not args:
+                usage = ("/import файл.json — импорт карточек из хранилища" if cmd == "import"
+                         else "/register файл.json — регистрация документа из хранилища")
+                rows = [[InlineKeyboardButton("Создать демо-пример", callback_data=f"demo:{cmd}")]] if self.demo_cards() else []
+                await reply(usage + ("\nИли запустите пример кнопкой." if rows else ""),
+                            reply_markup=InlineKeyboardMarkup(rows) if rows else None)
+                return
+            minimum = {"sample":1, "history":1, "doclink":1, "accept":2, "set":2,
+                       "changes":1, "duplicates":1, "card":1, "docs":1, "skip":2, "status":2,
+                       "fetch":1, "scan":1, "review":1, "price":1, "approve":1,
+                       "prepare":1, "ready":1, "submitted":1, "result":1, "demopack":1}
+            if len(args) < minimum.get(cmd, 0):
+                await reply(f"Укажите параметры команды /{cmd}. Список команд /start")
+                return
+            if cmd == "start" and self.demo_cards():
+                await self.demo_menu(context.bot, uid)
+                return
+            if cmd in ("start", "help"):
                 await reply("Тендеры\n/list — последние карточки\n/card ID — карточка\n/docs ID — документы\n"
                             "/skip ID причина — пропустить\n/status ID статус — изменить статус\n/health — источники\n"
                             "/fetch ID — скачать доступные вложения\n/scan ID — извлечь требования\n/review ID — загрузить проверку из хранилища\n"
                             "/price ID — рассчитать цену\n/prepare ID — собрать комплект\n"
                             "/approve ID — утвердить цену\n/ready ID — подтвердить комплект\n"
                             "/submitted ID — подтвердить подачу\n/result ID — подтвердить итог\n"
-                            "/vault — доступные документы\n/doclink ID — защищённая ссылка\n/set раздел файл.json — настройки\n/register файл.json — документ\n/import файл.json — импорт")
+                            "/vault — доступные документы\n/doclink ID — защищённая ссылка\n/set раздел файл.json — настройки\n/register файл.json — документ\n/import файл.json — импорт",
+                            reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Открыть меню", callback_data="demo:menu")]]) if self.demo_cards() else None)
                 return
             if cmd == "list":
                 rows = self.store.list_tenders()
-                await reply("\n".join(f"#{r['id']} {json.loads(r['data'])['title']} · {r['status']}" for r in rows) or "Карточек нет")
+                keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(
+                    f"#{r['id']} · {json.loads(r['data'])['title'][:45]}", callback_data=f"view:{r['id']}")] for r in rows]) if rows else None
+                await self.send_text(context.bot, uid, "\n".join(
+                    f"#{r['id']} {json.loads(r['data'])['title']} · {r['status']}" for r in rows) or "Карточек нет", keyboard)
                 return
             if cmd == "health":
                 await self.send_text(context.bot, uid, json.dumps(self.store.health_rows(), ensure_ascii=False, indent=2) or "Проверок ещё не было")
                 return
             if cmd in ("demo", "sample"):
-                if not self.cfg.get("demo_mode"):
-                    await reply("Демо-режим выключен")
+                if not self.demo_cards():
+                    await reply("Демонстрационных закупок нет")
                     return
                 if cmd == "demo":
-                    await reply("Демо тендерного бота\n/list — вымышленные закупки\n/card 1 — карточка\n"
-                                "/sample 1 — текст извещения\n/review 1 — проверка требований\n"
-                                "/price 1 — расчёт цены\n/approve 1 — согласование\n"
-                                "/prepare 1 — сборка\n/ready 1 — подтверждение")
+                    await self.demo_menu(context.bot, uid)
                     return
                 tid = int(args[0])
                 tender = self.store.tender(tid)
@@ -122,6 +180,9 @@ class Service:
                     path = self.vault.input_path(rel, ("incoming",))
                     parts.extend(p["text"] for p in extract(path))
                 await self.send_text(context.bot, uid, "Демо-извещение\n" + "\n".join(parts)[:6000])
+                return
+            if cmd == "demopack":
+                await self.send_demo_package(context.bot, uid, int(args[0]))
                 return
             if cmd == "history":
                 rows = self.load_json(args[0])
@@ -252,12 +313,26 @@ class Service:
                     db.execute("UPDATE tenders SET evaluation=? WHERE id=?", (dump(result), tid))
                 save_requirements(self.store, tid, spec.get("requirements", []), uid)
                 self.store.set_setting(f"review_hash:{tid}", review_fingerprint(spec, t["version"]))
-                await reply(result["recommendation"])
+                if t["data"].get("demo"):
+                    lines = ["Проверка требований #" + str(tid), result["recommendation"]]
+                    lines.extend(f"• {c['text']} · {c['status']}" for c in result["criteria"])
+                    await reply("\n".join(lines), reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("Рассчитать цену", callback_data=f"demo:run:price:{tid}")],
+                        [InlineKeyboardButton("Шаги заявки", callback_data=f"demo:flow:{tid}")]]))
+                else:
+                    await reply(result["recommendation"])
             elif cmd == "price":
                 spec = self.spec(tid)
                 result = set_price(self.store, tid, spec["costs"], spec.get("margin", self.config("company")["margin"]), spec["offer"], uid,
                                    offer_vat=spec.get("offer_vat"), cost_vat=spec.get("cost_vat"))
-                await reply(json.dumps(result, ensure_ascii=False, indent=2))
+                if t["data"].get("demo"):
+                    await reply(f"Расчёт цены #{tid}\nСебестоимость · {result['cost']} ₽\n"
+                                f"Минимальная цена · {result['floor']} ₽\nПредложение · {result['offer']} ₽\n"
+                                f"Снижение · {result.get('discount') or 'не указано'}%",
+                                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
+                                    "Утвердить цену", callback_data=f"demo:run:approve:{tid}")]]))
+                else:
+                    await reply(json.dumps(result, ensure_ascii=False, indent=2))
             elif cmd == "approve":
                 spec = self.spec(tid)
                 result = approve_price(self.store, tid, uid, spec, (self.config("company") or {}).get("margin"))
@@ -269,7 +344,9 @@ class Service:
                                                        spec.get("comparable_key"), t["price"], result.get("offer_vat"))
                     with self.store.db() as db:
                         db.execute("UPDATE tenders SET evaluation=? WHERE id=?", (dump(ev), tid))
-                await reply("Цена утверждена " + result["offer"])
+                await reply("Цена утверждена " + result["offer"], reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("Собрать комплект", callback_data=f"demo:run:prepare:{tid}")]])
+                    if t["data"].get("demo") else None)
             elif cmd == "prepare":
                 spec = self.spec(tid)
                 check_price_spec(self.store, tid, spec, (self.config("company") or {}).get("margin"))
@@ -279,7 +356,10 @@ class Service:
                 result = self.vault.package(tid, uid, spec.get("forms", []), spec.get("values", {}),
                                             spec.get("document_ids", []), requirements_for(self.store, tid), spec.get("source_files", downloaded),
                                             actor_role=(self.config("users") or {}).get(str(uid)), scope=spec.get("scope"), request_spec=spec, entity=spec.get("entity"))
-                await reply("Комплект в хранилище\n" + result["path"] + "\nПробелы: " + (", ".join(result["missing"]) or "нет"))
+                await reply("Комплект в хранилище\n" + result["path"] + "\nПробелы: " + (", ".join(result["missing"]) or "нет"),
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
+                        "Подтвердить комплект", callback_data=f"demo:run:ready:{tid}")]])
+                    if t["data"].get("demo") and not result["missing"] else None)
             elif cmd == "ready":
                 self.vault.approve_package(tid, uid, self.spec(tid))
                 await reply("Комплект подтверждён")
@@ -290,8 +370,130 @@ class Service:
         except (ValueError, KeyError, IndexError, OSError, TypeError) as exc:
             await reply("Не удалось выполнить. " + str(exc)[:400])
 
+    def import_demo(self, uid):
+        from .demo import make_doc, write_json
+        cards = self.demo_cards()
+        if not cards:
+            raise ValueError("Демо недоступно")
+        with self.store.db() as db:
+            existing = db.execute("SELECT tender_id FROM identities WHERE source='demo_import' AND procedure='DEMO-IMPORT-001' AND lot='1'").fetchone()
+        if existing:
+            return existing[0]
+        template = min(cards, key=lambda r: r["id"])
+        card = json.loads(template["data"])
+        card.pop("source_records", None)
+        card.update(procedure="DEMO-IMPORT-001", lot="1", title="Демо · Обследование производственного корпуса",
+                    url="https://example.org/demo/import-001", demo=True)
+        rel = "incoming/demo-import/notice.docx"
+        make_doc(self.vault.root / rel, card["title"], ["Пункт 1. Требуется опыт аналогичных работ.",
+                 "Пункт 2. Срок обследования 60 дней."])
+        spec = self.spec(template["id"])
+        spec["source_files"] = [rel]
+        spec["values"]["subject"] = card["title"]
+        tid, _ = self.store.ingest("demo_import", card)
+        from .demo import write_json
+        write_json(within(self.vault.root, f"requests/{tid}.json"), spec)
+        self.store.audit(uid, "demo_import", {"id": tid})
+        return tid
+
+    def register_demo(self, uid):
+        from .demo import make_doc, ENTITY, SCOPE
+        if not self.demo_cards():
+            raise ValueError("Демо недоступно")
+        rel = "company/demo-training.docx"
+        for doc in self.vault.documents():
+            if doc.get("path") == rel and doc.get("entity") == ENTITY:
+                return doc["id"]
+        make_doc(self.vault.root / rel, "Подтверждение обучения",
+                 ["Специалист прошёл обучение по обследованию конструкций."])
+        docid = self.vault.register({"name": "Демо · Обучение специалиста", "kind": "Обучение",
+                  "entity": ENTITY, "scope": SCOPE, "version": "1", "path": rel,
+                  "indefinite": True, "allowed_roles": ["admin"]})
+        self.store.audit(uid, "demo_register", {"id": docid})
+        return docid
+
+    async def send_demo_package(self, bot, uid, tid):
+        import hashlib
+        from .core import canonical_hash
+        t = self.store.tender(tid)
+        if not t["data"].get("demo") or t["status"] not in ("Комплект готов", "Подано"):
+            raise ValueError("Сначала подтвердите демо-комплект")
+        spec = self.spec(tid)
+        if spec.get("entity") != "ООО «ГеоЛаб» (демо)":
+            raise ValueError("Разрешены только вымышленные документы")
+        meta = self.store.setting(f"package_meta:{tid}", {})
+        if not meta or meta.get("version") != t["version"] or meta.get("price") != t["price"]:
+            raise ValueError("Комплект устарел")
+        if meta.get("request_hash") != canonical_hash(spec):
+            raise ValueError("Запрос изменился. Пересоберите комплект")
+        role = (self.config("users") or {}).get(str(uid))
+        docs = {d["id"]: d for d in self.vault.documents()}
+        if any(docid not in docs or docs[docid].get("entity") != spec["entity"]
+               or not self.vault.can_access(docid, uid, role) for docid in spec.get("document_ids", [])):
+            raise ValueError("Нет доступа к документам комплекта")
+        if set(spec.get("forms", [])) - {"forms/application.docx", "forms/price.xlsx"}:
+            raise ValueError("Разрешены только стандартные демо-формы")
+        path = within(self.vault.root, meta["path"])
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != meta["sha256"]:
+            raise ValueError("Архив изменён")
+        import io
+        await bot.send_document(uid, document=io.BytesIO(data), filename=f"demo-package-{tid}.zip",
+                                caption="Вымышленный комплект заявки")
+
+    async def demo_callback(self, update, context):
+        q = update.callback_query
+        parts = q.data.split(":")
+        action = parts[1] if len(parts) > 1 else ""
+        permission = {"import":"admin", "register":"admin"}.get(action, "read")
+        if action == "run" and len(parts) == 4:
+            permission = {"review":"review", "price":"review", "approve":"approve",
+                          "prepare":"review", "ready":"approve"}.get(parts[2], "read")
+        if not await self.authorize(update, permission):
+            return
+        await q.answer()
+        uid = update.effective_user.id
+        try:
+            if not self.demo_cards():
+                raise ValueError("Демо недоступно")
+            if action == "help":
+                await self.command(update, context, command_override="help", args_override=[])
+            elif action == "menu":
+                await self.demo_menu(context.bot, uid)
+            elif action in ("list", "flowmenu"):
+                rows = [[InlineKeyboardButton(f"#{r['id']} · {json.loads(r['data'])['title'][:45]}",
+                        callback_data=(f"demo:run:card:{r['id']}" if action == "list" else f"demo:flow:{r['id']}"))]
+                        for r in sorted(self.demo_cards(), key=lambda r: r["id"])[:30]]
+                await context.bot.send_message(uid, "Выберите демо-закупку", reply_markup=InlineKeyboardMarkup(rows))
+            elif action == "flow" and len(parts) == 3:
+                await self.demo_flow(context.bot, uid, int(parts[2]))
+            elif action == "import":
+                tid = self.import_demo(uid)
+                await self.send_card(context.bot, uid, tid)
+            elif action == "register":
+                ident = self.register_demo(uid)
+                await context.bot.send_message(uid, f"Демо-документ зарегистрирован · #{ident}")
+            elif action == "run" and len(parts) == 4:
+                cmd, tid = parts[2], int(parts[3])
+                if cmd not in {"card", "sample", "review", "price", "approve", "prepare", "ready", "demopack"}:
+                    raise ValueError("Неизвестный шаг")
+                if not self.store.tender(tid)["data"].get("demo"):
+                    raise ValueError("Карточка не относится к демо")
+                await self.command(update, context, command_override=cmd, args_override=[str(tid)])
+                if cmd == "ready" and self.store.tender(tid)["status"] == "Комплект готов":
+                    await context.bot.send_message(uid, "Комплект готов", reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("Скачать демо ZIP", callback_data=f"demo:run:demopack:{tid}")],
+                        [InlineKeyboardButton("Шаги заявки", callback_data=f"demo:flow:{tid}")]]))
+        except (ValueError, KeyError, OSError, TypeError) as exc:
+            await context.bot.send_message(uid, "Не удалось выполнить шаг. " + str(exc)[:250])
+
     def documents_text(self, t):
         d = t["data"]
+        if d.get("demo"):
+            lines = [f"📄 Демо-документы #{t['id']}", f"/sample {t['id']} — текст извещения"]
+            if t["status"] in ("Комплект готов", "Подано"):
+                lines.append(f"/demopack {t['id']} — скачать демо-комплект")
+            return "\n".join(lines)
         lines = [f"Документы #{t['id']}"]
         for file in d.get("attachments", []):
             if isinstance(file, dict):
@@ -342,6 +544,8 @@ class Service:
                 await context.bot.send_message(uid, f"Укажите причину командой /skip {tid} причина")
             elif action == "docs":
                 await self.send_text(context.bot, uid, self.documents_text(t))
+            elif t["data"].get("demo"):
+                await context.bot.send_message(uid, f"Это вымышленная процедура. Извещение /sample {tid}")
             else:
                 await self.send_text(context.bot, uid, "\n".join(r["url"] for r in t["data"]["source_records"].values()))
         except (ValueError, KeyError):
@@ -499,9 +703,10 @@ def main():
         raise SystemExit("Задайте TELEGRAM_BOT_TOKEN")
     service = Service()
     app = Application.builder().token(token).build()
-    commands = "start demo sample list card changes duplicates history docs health skip status import set register vault doclink inbox accept fetch scan review price approve prepare ready submitted result".split()
+    commands = "start demo sample demopack list card changes duplicates history docs health skip status import set register vault doclink inbox accept fetch scan review price approve prepare ready submitted result".split()
     for cmd in commands:
         app.add_handler(CommandHandler(cmd, service.command))
+    app.add_handler(CallbackQueryHandler(service.demo_callback, pattern=r"^demo:"))
     app.add_handler(CallbackQueryHandler(service.callback, pattern=r"^(docs|work|skip|link|view):\d+$"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, service.incoming))
     app.job_queue.run_repeating(service.poll_sources, interval=60, first=2)
