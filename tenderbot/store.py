@@ -21,6 +21,10 @@ class Store:
                 data TEXT NOT NULL, digest TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
                 status TEXT NOT NULL DEFAULT 'Новый', owner INTEGER, reason TEXT,
                 evaluation TEXT, price TEXT, package_version INTEGER, approved_by INTEGER);
+            CREATE INDEX IF NOT EXISTS tenders_title_fold_idx
+                ON tenders(casefold_text(json_extract(data, '$.title')));
+            CREATE INDEX IF NOT EXISTS tenders_customer_fold_idx
+                ON tenders(casefold_text(json_extract(data, '$.customer')));
             CREATE TABLE IF NOT EXISTS identities(source TEXT, procedure TEXT, lot TEXT,
                 tender_id INTEGER REFERENCES tenders(id), PRIMARY KEY(source,procedure,lot));
             CREATE TABLE IF NOT EXISTS possible_duplicates(tender_id INTEGER, other_id INTEGER,
@@ -54,6 +58,8 @@ class Store:
     def db(self):
         db = sqlite3.connect(self.path, timeout=30)
         db.row_factory = sqlite3.Row
+        db.create_function("casefold_text", 1,
+                           lambda value: str(value or "").strip().casefold(), deterministic=True)
         db.execute("PRAGMA foreign_keys=ON")
         try:
             with db:
@@ -118,13 +124,21 @@ class Store:
             else:
                 cur = db.execute("INSERT INTO tenders(common_id,data,digest) VALUES (?,?,?)", (common, dump(merged), digest))
                 tid, version, kind = cur.lastrowid, 1, "Новый"
-                for other in db.execute("SELECT id,data FROM tenders WHERE id<>?", (tid,)).fetchall():
-                    od = json.loads(other["data"])
-                    title_match = str(od.get("title", "")).casefold().strip() == str(card["title"]).casefold().strip()
-                    customer_match = bool(card.get("customer")) and str(od.get("customer", "")).casefold() == str(card["customer"]).casefold()
-                    if title_match or customer_match:
-                        db.execute("INSERT OR IGNORE INTO possible_duplicates VALUES (?,?,?)",
-                                   (tid, other["id"], "Название" if title_match else "Заказчик"))
+                title_key = str(card["title"]).strip().casefold()
+                title_matches = db.execute(
+                    "SELECT id FROM tenders WHERE id<>? AND casefold_text(json_extract(data, '$.title'))=?",
+                    (tid, title_key)).fetchall()
+                duplicate_ids = {row["id"]: "Название" for row in title_matches}
+                customer_key = str(card.get("customer") or "").strip().casefold()
+                if customer_key:
+                    customer_matches = db.execute(
+                        "SELECT id FROM tenders WHERE id<>? AND casefold_text(json_extract(data, '$.customer'))=?",
+                        (tid, customer_key)).fetchall()
+                    for row in customer_matches:
+                        duplicate_ids.setdefault(row["id"], "Заказчик")
+                for other_id, reason in duplicate_ids.items():
+                    db.execute("INSERT OR IGNORE INTO possible_duplicates VALUES (?,?,?)",
+                               (tid, other_id, reason))
             db.execute("INSERT OR IGNORE INTO identities VALUES (?,?,?,?)", (source, procedure, lot, tid))
             db.execute("INSERT INTO revisions VALUES (?,?,?,?)", (tid, version, dump(merged), now().isoformat()))
             db.execute("INSERT OR IGNORE INTO events(tender_id,kind,version,payload,created) VALUES (?,?,?,?,?)",
