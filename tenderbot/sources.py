@@ -280,7 +280,9 @@ async def check_source(store, name, cfg, notify_admin=None, company=None, vault=
                 with store.db() as db:
                     from .store import dump
                     db.execute("UPDATE tenders SET evaluation=? WHERE id=?", (dump(assessment), tid))
-            if changed and vault and record.get("attachments"):
+            # Bidzaar can return many file URLs in one feed page. Keep those links
+            # on the tender card; download files only when someone explicitly runs /fetch.
+            if changed and vault and record.get("attachments") and cfg.get("kind") != "bidzaar_supplier":
                 from .workflow import save_attachments
                 hosts = (company or {}).get("attachment_hosts", [])
                 if hosts:
