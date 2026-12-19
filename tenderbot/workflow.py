@@ -51,11 +51,24 @@ def card_text(t):
     val = lambda k: str(d.get(k) if d.get(k) is not None and d.get(k) != "" else "не указано")
     from .core import display_time
     ev = t.get("evaluation") or {}
+    object_text = d.get("object")
+    goods = d.get("goods")
+    if isinstance(goods, list) and len(goods) > 5:
+        names = [str(item.get("name")) for item in goods
+                 if isinstance(item, dict) and item.get("name")]
+        shown_names = names[:5]
+        object_text = "; ".join(shown_names)
+        remaining = len(goods) - len(shown_names)
+        if remaining:
+            object_text = "; ".join(part for part in (object_text, f"и ещё {remaining} позиций") if part)
+    object_text = str(object_text if object_text not in (None, "") else "не указано")
+    if len(object_text) > 500:
+        object_text = object_text[:497].rstrip() + "…"
     lines = [("ДЕМО · " if d.get("demo") else "") + f"#{t['id']} {val('title')}", f"Статус: {t['status']} · версия {t['version']}",
              f"Источник: {val('source')} · {val('procedure')} / {val('lot')}",
              f"Заказчик: {val('customer')}", f"Организатор: {val('organizer')}",
              f"Процедура: {val('procedure_type')}", f"Регион: {val('region')}",
-             f"Объект: {val('object')}", f"Срок работ: {val('work_period')}",
+             f"Объект: {object_text}", f"Срок работ: {val('work_period')}",
              f"Дедлайн: {display_time(d.get('deadline'))}", f"Цена: {val('price')} · НДС: {val('vat')}",
              f"Оплата: {val('payment')}", f"Обеспечение: {val('security')}",
              f"Рекомендация: {ev.get('recommendation', 'Нужна проверка')}"]

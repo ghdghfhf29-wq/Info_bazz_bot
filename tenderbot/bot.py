@@ -14,7 +14,21 @@ from .workflow import (card_text, set_price, approve_price, save_requirements, r
                        reminders, save_attachments, win_chance, assess_card, risk_report, market_range, historical_chance, check_price_spec, review_fingerprint)
 
 log = logging.getLogger("tenderbot")
-PUBLIC_READ_COMMANDS = {"start", "help", "list", "card", "docs", "link", "view", "demo", "sample"}
+PUBLIC_READ_COMMANDS = {"start", "help", "list", "card", "docs", "goods", "link", "view", "demo", "sample"}
+DEFAULT_LIVE_KEYWORDS = [
+    "инженерно-геологические изыскания",
+    "геологическ изыскан",
+    "геодезическ изыскан",
+    "инженерные изыскания",
+    "обследование зданий",
+    "обследование сооружений",
+    "обследование конструкций",
+    "обследование энергетических объектов",
+    "техническое обследование",
+    "испытания грунтов",
+    "лабораторные испытания",
+    "неразрушающий контроль",
+]
 
 
 def public_read_enabled():
@@ -41,6 +55,16 @@ class Service:
 
     def config(self, key):
         return self.store.setting("config:" + key, self.cfg.get(key))
+
+    def tender_filters(self):
+        filters_config = self.config("filters") or {}
+        if filters_config.get("keywords"):
+            return filters_config
+        sources = self.config("sources") or {}
+        bidzaar = sources.get("bidzaar") or {}
+        if bidzaar.get("enabled") and bidzaar.get("kind") == "bidzaar_supplier":
+            return {**filters_config, "keywords": DEFAULT_LIVE_KEYWORDS}
+        return filters_config
 
     def allowed(self, uid, permission):
         role = (self.config("users") or {}).get(str(uid))
@@ -73,11 +97,16 @@ class Service:
             await bot.send_message(uid, chunk, reply_markup=markup if i == len(chunks)-1 else None,
                                    disable_web_page_preview=True)
 
-    def buttons(self, tid, demo=False, read_only=False):
+    def buttons(self, tid, demo=False, read_only=False, has_goods=False):
         if read_only:
+            first_row = [InlineKeyboardButton("Документы", callback_data=f"docs:{tid}")]
+            if has_goods:
+                first_row.append(InlineKeyboardButton("Позиции", callback_data=f"goods:{tid}"))
+            else:
+                first_row.append(InlineKeyboardButton("Открыть источник", callback_data=f"link:{tid}"))
             return InlineKeyboardMarkup([
-                [InlineKeyboardButton("Документы", callback_data=f"docs:{tid}"),
-                 InlineKeyboardButton("Открыть источник", callback_data=f"link:{tid}")]
+                first_row,
+                *([[InlineKeyboardButton("Открыть источник", callback_data=f"link:{tid}")]] if has_goods else [])
             ])
         rows = [
             [InlineKeyboardButton("Документы", callback_data=f"docs:{tid}"),
@@ -85,6 +114,8 @@ class Service:
             [InlineKeyboardButton("Пропустить", callback_data=f"skip:{tid}"),
              InlineKeyboardButton("Открыть на площадке", callback_data=f"link:{tid}")]
         ]
+        if has_goods:
+            rows.append([InlineKeyboardButton("Все позиции закупки", callback_data=f"goods:{tid}")])
         if demo:
             rows.append([InlineKeyboardButton("Шаги заявки", callback_data=f"demo:flow:{tid}")])
         return InlineKeyboardMarkup(rows)
@@ -101,7 +132,8 @@ class Service:
                                 ("Дедлайн:", "⏰"), ("Цена:", "💰"), ("Рекомендация:", "✅")):
                 text = text.replace("\n" + label, "\n" + icon + " " + label)
         await self.send_text(bot, uid, text, self.buttons(
-            tid, t["data"].get("demo", False), read_only=not self.allowed(uid, "work")))
+            tid, t["data"].get("demo", False), read_only=not self.allowed(uid, "work"),
+            has_goods=bool(t["data"].get("goods"))))
 
     async def demo_menu(self, bot, uid):
         cards = self.demo_cards()
@@ -140,7 +172,7 @@ class Service:
 
     async def command(self, update: Update, context: ContextTypes.DEFAULT_TYPE, command_override=None, args_override=None):
         cmd = command_override or update.effective_message.text.split()[0].split("@")[0].lstrip("/")
-        permissions = {"start":"read", "list":"read", "card":"read", "docs":"read", "health":"read",
+        permissions = {"start":"read", "list":"read", "card":"read", "docs":"read", "goods":"read", "health":"read",
                        "skip":"work", "status":"work", "import":"admin", "set":"admin", "register":"admin",
                        "help":"read", "demo":"read", "sample":"read", "demopack":"read", "history":"review", "changes":"read", "duplicates":"review", "vault":"read", "doclink":"read", "inbox":"work", "accept":"review", "fetch":"review", "scan":"review", "review":"review", "price":"review", "approve":"approve",
                        "prepare":"review", "ready":"approve", "submitted":"sign", "result":"sign"}
@@ -157,7 +189,7 @@ class Service:
                 await reply(usage + ("\nИли запустите пример кнопкой." if rows else ""),
                             reply_markup=InlineKeyboardMarkup(rows) if rows else None)
                 return
-            minimum = {"sample":1, "history":1, "doclink":1, "accept":2, "set":2,
+            minimum = {"sample":1, "history":1, "doclink":1, "goods":1, "accept":2, "set":2,
                        "changes":1, "duplicates":1, "card":1, "docs":1, "skip":2, "status":2,
                        "fetch":1, "scan":1, "review":1, "price":1, "approve":1,
                        "prepare":1, "ready":1, "submitted":1, "result":1, "demopack":1}
@@ -168,12 +200,14 @@ class Service:
                 await self.demo_menu(context.bot, uid)
                 return
             if cmd in ("start", "help") and public_read_enabled() and not self.allowed(uid, "work"):
-                await reply("Открытая лента закупок Bidzaar\n/list — свежие закупки\n"
-                            "/card ID — карточка закупки\n/docs ID — документы и ссылки\n"
+                await reply("Открытая лента закупок Bidzaar\n/list — закупки по теме\n"
+                            "/list all — последние закупки без фильтра\n"
+                            "/card ID — карточка закупки\n/goods ID — все позиции закупки\n/docs ID — документы и ссылки\n"
                             "/demo — демонстрационные карточки, они помечены ДЕМО")
                 return
             if cmd in ("start", "help"):
-                await reply("Тендеры\n/list — последние карточки\n/card ID — карточка\n/docs ID — документы\n"
+                await reply("Тендеры\n/list — подходящие закупки\n/list all — последние закупки без фильтра\n"
+                            "/card ID — карточка\n/goods ID — все позиции закупки\n/docs ID — документы\n"
                             "/skip ID причина — пропустить\n/status ID статус — изменить статус\n/health — источники\n"
                             "/fetch ID — скачать доступные вложения\n/scan ID — извлечь требования\n/review ID — загрузить проверку из хранилища\n"
                             "/price ID — рассчитать цену\n/prepare ID — собрать комплект\n"
@@ -183,13 +217,25 @@ class Service:
                             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Открыть меню", callback_data="demo:menu")]]) if self.demo_cards() else None)
                 return
             if cmd == "list":
-                rows = self.store.list_tenders()
+                show_all = bool(args and args[0].casefold() in {"all", "все"})
+                pool = self.store.list_tenders(15 if show_all else 10000)
+                filters_config = self.tender_filters()
+                rows = pool if show_all else [
+                    r for r in pool if matches(json.loads(r["data"]), filters_config)
+                ][:15]
                 keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(
                     f"{'ДЕМО · ' if json.loads(r['data']).get('demo') else ''}#{r['id']} · {json.loads(r['data'])['title'][:38]}",
                     callback_data=f"view:{r['id']}")] for r in rows]) if rows else None
-                await self.send_text(context.bot, uid, "\n".join(
+                has_filter = bool(filters_config.get("keywords")) and not show_all
+                heading = ("Все закупки без фильтра · последние 15\n" if show_all else
+                           "Подходящие закупки · до 15\n/list all — показать закупки без фильтра\n\n"
+                           if has_filter else "Последние карточки\n")
+                body = "\n".join(
                     f"{'ДЕМО · ' if json.loads(r['data']).get('demo') else ''}#{r['id']} "
-                    f"{json.loads(r['data'])['title']} · {r['status']}" for r in rows) or "Карточек пока нет", keyboard)
+                    f"{json.loads(r['data'])['title']} · {r['status']}" for r in rows)
+                if not body:
+                    body = "По фильтрам закупок пока нет" if has_filter else "Карточек пока нет"
+                await self.send_text(context.bot, uid, heading + body, keyboard)
                 return
             if cmd == "health":
                 await self.send_text(context.bot, uid, json.dumps(self.store.health_rows(), ensure_ascii=False, indent=2) or "Проверок ещё не было")
@@ -298,6 +344,8 @@ class Service:
                 await self.send_card(context.bot, uid, tid)
             elif cmd == "docs":
                 await self.send_text(context.bot, uid, self.documents_text(t))
+            elif cmd == "goods":
+                await self.send_text(context.bot, uid, self.goods_text(t))
             elif cmd == "skip":
                 self.store.transition(tid, "Пропущен", uid, " ".join(args[1:]))
                 await reply("Пропущен")
@@ -537,6 +585,27 @@ class Service:
         lines.extend(str(r["url"]) for r in d.get("source_records", {}).values())
         return "\n".join(lines)
 
+    def goods_text(self, t):
+        goods = t["data"].get("goods") or []
+        if not goods:
+            return "В карточке нет отдельного списка позиций"
+        lines = [f"Позиции закупки #{t['id']} · {len(goods)}"]
+        for index, item in enumerate(goods, 1):
+            if not isinstance(item, dict):
+                lines.append(f"{index}. {item}")
+                continue
+            name = str(item.get("name") or item.get("description") or "Позиция без названия")
+            raw_count = item.get("count")
+            count = "" if raw_count is None or raw_count == "" else str(raw_count)
+            if "." in count:
+                count = count.rstrip("0").rstrip(".")
+            quantity = " ".join(part for part in (count, str(item.get("measure") or "")) if part)
+            price = " ".join(str(part) for part in (item.get("price"), t["data"].get("currency"))
+                             if part is not None and part != "")
+            details = " · ".join(part for part in (quantity, price) if part)
+            lines.append(f"{index}. {name}" + (f" · {details}" if details else ""))
+        return "\n".join(lines)
+
     async def incoming(self, update, context):
         import re
         if not await self.authorize(update, "work"):
@@ -560,7 +629,7 @@ class Service:
         try:
             action, raw = q.data.split(":")
             tid = int(raw)
-            if action not in {"docs", "work", "skip", "link", "view"}:
+            if action not in {"docs", "goods", "work", "skip", "link", "view"}:
                 return
             if not await self.authorize(update, "work" if action in ("work", "skip") else "read", action):
                 return
@@ -576,6 +645,8 @@ class Service:
                 await context.bot.send_message(uid, f"Укажите причину командой /skip {tid} причина")
             elif action == "docs":
                 await self.send_text(context.bot, uid, self.documents_text(t))
+            elif action == "goods":
+                await self.send_text(context.bot, uid, self.goods_text(t))
             elif t["data"].get("demo"):
                 await context.bot.send_message(uid, f"Это вымышленная процедура. Извещение /sample {tid}")
             else:
@@ -672,7 +743,7 @@ class Service:
                         if e["kind"] == "Новый":
                             if uid not in recipients:
                                 continue
-                            if not matches(card, self.config("filters") or {}):
+                            if not matches(card, self.tender_filters()):
                                 self.store.delivered(e["id"], uid)
                             elif urgent:
                                 await self.send_card(bot, uid, e["tender_id"])

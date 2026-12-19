@@ -115,9 +115,15 @@ def bidzaar_record(row):
     tags = row.get("tags") or []
     if not isinstance(tags, list):
         tags = [tags]
-    goods = row.get("goods") or []
+    raw_goods = row.get("goods") or []
+    goods = raw_goods if isinstance(raw_goods, list) else []
     goods_names = [str(item.get("name")) for item in goods
                    if isinstance(item, dict) and item.get("name")]
+    goods_summary = "; ".join(goods_names[:5])
+    if len(goods_names) > 5:
+        goods_summary += f"; и ещё {len(goods_names) - 5} позиций"
+    if len(goods_summary) > 500:
+        goods_summary = goods_summary[:497].rstrip() + "…"
     title = str(row.get("name") or row.get("description") or f"Закупка Bidzaar {number}")
     publisher = row.get("publisherName") or row.get("legalName")
     region = ", ".join(str(address) for address in addresses if address)
@@ -133,7 +139,7 @@ def bidzaar_record(row):
         "region": region,
         "location": region,
         "work_type": work_type,
-        "object": ", ".join(goods_names) or row.get("description"),
+        "object": goods_summary or row.get("description"),
         "goods": goods,
         "procedure_type": "Коммерческая закупка",
         "deadline": row.get("acceptanceEndDate"),
