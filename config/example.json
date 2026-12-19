@@ -1,0 +1,109 @@
+{
+  "users": {
+    "123456789": "admin"
+  },
+  "schedule": {
+    "mode": "daily",
+    "hour": 9,
+    "minute": 0,
+    "weekdays": [
+      1,
+      4
+    ],
+    "recipients": [
+      123456789
+    ]
+  },
+  "filters": {
+    "keywords": [
+      "инженерно-геологические изыскания",
+      "обследование зданий",
+      "обследование конструкций",
+      "испытания грунтов",
+      "лабораторные испытания",
+      "неразрушающий контроль"
+    ],
+    "exclude": [],
+    "work_types": [],
+    "regions": [],
+    "customers": [],
+    "min_price": null,
+    "max_price": null,
+    "procedure_types": [],
+    "min_hours": 0,
+    "locations": []
+  },
+  "company": {
+    "regions": [],
+    "criteria": {},
+    "margin": 0.15,
+    "attachment_hosts": [],
+    "work_types": []
+  },
+  "sources": {
+    "bidzaar": {
+      "kind": "mapped",
+      "enabled": false,
+      "url_env": "BIDZAAR_FEED_URL",
+      "token_env": "BIDZAAR_TOKEN",
+      "token_required": true,
+      "interval_minutes": 60,
+      "minimum_interval_minutes": 60,
+      "list_path": "items",
+      "field_map": {
+        "procedure": "procedure",
+        "lot": "lot",
+        "title": "title",
+        "url": "url",
+        "deadline": "deadline",
+        "price": "price",
+        "attachments": "attachments"
+      }
+    },
+    "b2b_center": {
+      "kind": "imap",
+      "enabled": false,
+      "host_env": "IMAP_HOST",
+      "user_env": "IMAP_USER",
+      "password_env": "IMAP_PASSWORD",
+      "folder": "INBOX",
+      "interval_minutes": 60,
+      "minimum_interval_minutes": 60
+    },
+    "tender_pro": {
+      "kind": "tenderpro",
+      "enabled": false,
+      "api_key_env": "TENDER_PRO_API_KEY",
+      "company_id": 0,
+      "set_type_id": 2,
+      "set_id": 0,
+      "max_rows": 100,
+      "open_only": false,
+      "interval_minutes": 60,
+      "list_path": "",
+      "id_path": "id",
+      "field_map": {
+        "procedure": "id",
+        "title": "name",
+        "url": "url",
+        "deadline": "deadline"
+      },
+      "minimum_interval_minutes": 60
+    },
+    "rts_eis": {
+      "kind": "eis_xml",
+      "enabled": false,
+      "directory_env": "EIS_XML_DIRECTORY",
+      "interval_minutes": 60,
+      "record_path": ".",
+      "namespaces": {},
+      "field_map": {
+        "procedure": "procedure",
+        "title": "title",
+        "url": "url",
+        "deadline": "deadline"
+      },
+      "minimum_interval_minutes": 60
+    }
+  }
+}

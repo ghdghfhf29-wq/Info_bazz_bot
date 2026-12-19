@@ -1,0 +1,80 @@
+"""Railway entry point. Serve the synthetic preview until Telegram is configured."""
+import json
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+
+def mode():
+    if os.environ.get("BOT_CONFIG") and os.environ.get("TELEGRAM_BOT_TOKEN"):
+        return "configured"
+    if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_ADMIN_ID"):
+        return "telegram-demo"
+    return "preview"
+
+
+class PublicHandler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path == "/health":
+            body = json.dumps({"ok": True, "mode": mode()}).encode()
+            mime = "application/json"
+        elif path in ("/", "/index.html"):
+            preview = Path(os.environ.get("DEMO_HTML", "/app/demo.html"))
+            if not preview.is_file():
+                self.send_error(404)
+                return
+            body = preview.read_bytes()
+            mime = "text/html; charset=utf-8"
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def serve():
+    port = int(os.environ.get("PORT", "8080"))
+    server = ThreadingHTTPServer(("0.0.0.0", port), PublicHandler)
+    server.serve_forever()
+
+
+def main():
+    selected = mode()
+    print("Runtime mode: " + selected, flush=True)
+    if selected == "preview":
+        # The public page contains only bundled synthetic data.
+        serve()
+        return
+    if selected == "telegram-demo":
+        from .demo_telegram import prepare_directory
+        user = int(os.environ["TELEGRAM_ADMIN_ID"])
+        base = Path(os.environ.get("BOT_DATA_DIR", "/app/data")).resolve()
+        root = base / "telegram-demo"
+        if not root.exists() or not any(root.iterdir()):
+            prepare_directory(root, user)
+        elif not (root / ".tenderbot-demo").is_file():
+            raise SystemExit("Каталог данных не принадлежит демо")
+        cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
+        if str(user) not in cfg["users"]:
+            raise SystemExit("Telegram ID отличается от сохранённой конфигурации")
+        os.environ["BOT_CONFIG"] = str(root / "config.json")
+        os.environ["BOT_DB"] = str(root / "bot.sqlite")
+        os.environ["BOT_VAULT"] = str(root / "vault")
+    if os.environ.get("PORT"):
+        threading.Thread(target=serve, daemon=True).start()
+    from .bot import main as run_bot
+    run_bot()
+
+
+if __name__ == "__main__":
+    main()

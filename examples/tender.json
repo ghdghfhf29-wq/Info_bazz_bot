@@ -1,0 +1,19 @@
+{
+  "procedure": "DEMO-001",
+  "lot": "1",
+  "title": "Обследование зданий и сооружений",
+  "url": "https://example.org/procedure/DEMO-001",
+  "customer": "Пример заказчика",
+  "organizer": "Пример организатора",
+  "work_type": "обследование зданий",
+  "region": "Москва",
+  "procedure_type": "Запрос предложений",
+  "object": "Здание",
+  "work_period": "60 дней",
+  "deadline": "2030-05-20T15:00:00+03:00",
+  "price": "1200000",
+  "vat": "с НДС",
+  "payment": "После приёмки",
+  "security": null,
+  "attachments": []
+}

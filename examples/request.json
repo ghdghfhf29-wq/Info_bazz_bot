@@ -1,0 +1,49 @@
+{
+  "source_files": [],
+  "ocr": false,
+  "criteria": [
+    {
+      "text": "Опыт обследования",
+      "mandatory": true,
+      "status": "подтверждено",
+      "source": "ТЗ, п. 2",
+      "evidence": "Договор № 1, запись базы 1"
+    }
+  ],
+  "requirements": [
+    {
+      "text": "Опыт обследования",
+      "mandatory": true,
+      "status": "подтверждено",
+      "source": "ТЗ, п. 2",
+      "evidence": "Договор № 1, запись базы 1"
+    }
+  ],
+  "costs": {
+    "работы": 700000,
+    "логистика": 30000,
+    "финансирование": 10000,
+    "накладные": 60000
+  },
+  "margin": 0.15,
+  "offer": 1000000,
+  "forms": [
+    "forms/application.docx"
+  ],
+  "values": {
+    "company": "ООО Пример",
+    "inn": "0000000000"
+  },
+  "document_ids": [
+    1
+  ],
+  "risk_facts": [],
+  "history": [],
+  "comparable_key": null,
+  "history_count": 0,
+  "price_position": null,
+  "offer_vat": "с НДС",
+  "cost_vat": "с НДС",
+  "scope": "Обследование зданий",
+  "entity": "ООО Пример"
+}

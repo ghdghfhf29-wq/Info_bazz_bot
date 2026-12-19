@@ -1,0 +1,12 @@
+{
+  "name": "Договор об опыте",
+  "kind": "Опыт",
+  "entity": "ООО Пример",
+  "starts": "2026-01-01",
+  "expires": null,
+  "version": "1",
+  "scope": "Обследование зданий",
+  "owner": "Тендерный отдел",
+  "role": null,
+  "path": "company/contract.pdf"
+}

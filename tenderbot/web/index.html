@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тендерный центр · Демо</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><div class="brandmark" data-icon="layers"></div><div><strong>Тендерный центр</strong><small>Рабочее пространство</small></div></div>
+    <div class="navlabel">НАВИГАЦИЯ</div>
+    <nav id="nav" aria-label="Разделы"></nav>
+    <div class="sidebottom"><div class="side-status"><span class="pulse"></span> Демо-среда</div><div class="profile"><div class="avatar">ГЛ</div><div><strong>ГеоЛаб</strong><small>Администратор</small></div></div></div>
+  </aside>
+  <main>
+    <header class="topbar"><div class="crumb">Рабочее пространство <span>/</span> <strong id="crumb">Обзор</strong></div>
+      <div class="topactions"><span class="demo-tag">ДЕМО</span><button class="outline" id="chat-toggle"><span data-icon="message"></span><span>Telegram</span></button></div>
+    </header>
+    <div id="content" class="content"></div>
+  </main>
+</div>
+<dialog id="detail" aria-labelledby="detail-title"><div id="detail-content"></div></dialog>
+<aside id="chat" class="chat" hidden aria-label="Демо Telegram">
+  <div class="chathead"><div class="chatmark" data-icon="send"></div><div><strong>Тендерный бот</strong><small>Симуляция Telegram</small></div><button class="iconbtn" id="chat-close" aria-label="Закрыть">×</button></div>
+  <div id="messages" class="messages"></div>
+  <div class="chatfoot">Сообщения отображаются только в демо</div>
+</aside>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+</body></html>
