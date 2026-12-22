@@ -46,7 +46,7 @@ def configure_runtime(cfg, admin_ids=None):
             "page_size": 100,
             "max_pages": 100,
             "interval_minutes": 60,
-            "minimum_interval_minutes": 60,
+            "minimum_interval_minutes": 5,
         })
         company = cfg.setdefault("company", {})
         hosts = company.setdefault("attachment_hosts", [])
