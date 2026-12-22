@@ -164,6 +164,54 @@ class Store:
             return [dict(r) for r in db.execute(
                 "SELECT id,status,data,version FROM tenders WHERE archived=0 ORDER BY id DESC LIMIT ?", (limit,))]
 
+    def clear_parsed_tenders(self):
+        """Remove live parsed records while keeping demo cards and their data."""
+        with self.db() as db:
+            rows = db.execute("SELECT id,data FROM tenders").fetchall()
+            tender_ids = []
+            demo_count = 0
+            for row in rows:
+                try:
+                    is_demo = bool(json.loads(row["data"]).get("demo"))
+                except (TypeError, ValueError):
+                    is_demo = False
+                if is_demo:
+                    demo_count += 1
+                else:
+                    tender_ids.append(row["id"])
+
+            history_rows = db.execute("SELECT rowid,source,data FROM history").fetchall()
+            history_ids = []
+            for row in history_rows:
+                try:
+                    record = json.loads(row["data"])
+                except (TypeError, ValueError):
+                    record = {}
+                source = str(row["source"] or "").casefold()
+                if not record.get("demo") and not source.startswith(("демо", "demo")):
+                    history_ids.append(row["rowid"])
+
+            if tender_ids:
+                db.execute("CREATE TEMP TABLE clear_tender_ids (id INTEGER PRIMARY KEY)")
+                db.executemany("INSERT INTO clear_tender_ids VALUES (?)", ((tid,) for tid in tender_ids))
+                db.execute("DELETE FROM deliveries WHERE event_id IN "
+                           "(SELECT id FROM events WHERE tender_id IN (SELECT id FROM clear_tender_ids))")
+                db.execute("DELETE FROM events WHERE tender_id IN (SELECT id FROM clear_tender_ids)")
+                db.execute("DELETE FROM possible_duplicates WHERE tender_id IN (SELECT id FROM clear_tender_ids) "
+                           "OR other_id IN (SELECT id FROM clear_tender_ids)")
+                for table in ("identities", "revisions", "requirements", "packages"):
+                    db.execute(f"DELETE FROM {table} WHERE tender_id IN (SELECT id FROM clear_tender_ids)")
+                db.execute("DELETE FROM tenders WHERE id IN (SELECT id FROM clear_tender_ids)")
+                db.execute("DELETE FROM settings WHERE key IN "
+                           "(SELECT 'files:' || id FROM clear_tender_ids) OR key IN "
+                           "(SELECT 'review_hash:' || id FROM clear_tender_ids)")
+
+            if history_ids:
+                marks = ",".join("?" for _ in history_ids)
+                db.execute(f"DELETE FROM history WHERE rowid IN ({marks})", history_ids)
+
+            return {"tenders": len(tender_ids), "demo": demo_count, "history": len(history_ids)}
+
     def archive_irrelevant_tenders(self, source, filters):
         """Hide unworked off-topic cards from one live source, keeping their data recoverable."""
         archived, restored = [], []

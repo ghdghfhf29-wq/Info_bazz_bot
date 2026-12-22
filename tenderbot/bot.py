@@ -9,7 +9,7 @@ from telegram.ext import Application, CommandHandler, CallbackQueryHandler, Mess
 from .core import now, MSK, parse_time, matches
 from .store import Store
 from .documents import Vault, within, requirement_candidates
-from .sources import check_source
+from .sources import check_source, format_bidzaar_time
 from .workflow import (card_text, set_price, approve_price, save_requirements, requirements_for,
                        reminders, save_attachments, win_chance, assess_card, risk_report, market_range, historical_chance, check_price_spec, review_fingerprint)
 
@@ -181,7 +181,7 @@ class Service:
     async def command(self, update: Update, context: ContextTypes.DEFAULT_TYPE, command_override=None, args_override=None):
         cmd = command_override or update.effective_message.text.split()[0].split("@")[0].lstrip("/")
         permissions = {"start":"read", "list":"read", "card":"read", "docs":"read", "goods":"read", "health":"read",
-                       "skip":"work", "status":"work", "import":"admin", "set":"admin", "register":"admin",
+                       "skip":"work", "status":"work", "import":"admin", "set":"admin", "register":"admin", "clear":"admin",
                        "help":"read", "demo":"read", "sample":"read", "demopack":"read", "history":"review", "changes":"read", "duplicates":"review", "vault":"read", "doclink":"read", "inbox":"work", "accept":"review", "fetch":"review", "scan":"review", "review":"review", "price":"review", "approve":"approve",
                        "prepare":"review", "ready":"approve", "submitted":"sign", "result":"sign"}
         if not await self.authorize(update, permissions.get(cmd, "read"), cmd):
@@ -190,6 +190,15 @@ class Service:
         args = context.args if args_override is None else args_override
         reply = update.effective_message.reply_text
         try:
+            if cmd == "clear":
+                keyboard = InlineKeyboardMarkup([
+                    [InlineKeyboardButton("Очистить старые закупки", callback_data="clear:confirm")],
+                    [InlineKeyboardButton("Отмена", callback_data="clear:cancel")],
+                ])
+                await reply("Удалю все распарсенные закупки и связанную историю.\n"
+                            "Демо-карточки и настройки сохранятся. Новые закупки начнутся с момента очистки.",
+                            reply_markup=keyboard)
+                return
             if cmd in ("import", "register") and not args:
                 usage = ("/import файл.json — импорт карточек из хранилища" if cmd == "import"
                          else "/register файл.json — регистрация документа из хранилища")
@@ -223,6 +232,7 @@ class Service:
                             "/price ID — рассчитать цену\n/prepare ID — собрать комплект\n"
                             "/approve ID — утвердить цену\n/ready ID — подтвердить комплект\n"
                             "/submitted ID — подтвердить подачу\n/result ID — подтвердить итог\n"
+                            "/clear — очистить старые распарсенные закупки\n"
                             "/vault — доступные документы\n/doclink ID — защищённая ссылка\n/set раздел файл.json — настройки\n/register файл.json — документ\n/import файл.json — импорт",
                             reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("Открыть меню", callback_data="demo:menu")]]) if self.demo_cards() else None)
                 return
@@ -634,6 +644,43 @@ class Service:
                 ident = cur.lastrowid
             await update.effective_message.reply_text(f"На проверке #{ident}. Импорт /accept {ident} номер_процедуры")
 
+    async def clear_callback(self, update, context):
+        q = update.callback_query
+        if not await self.authorize(update, "admin", "clear"):
+            return
+        await q.answer()
+        if q.data == "clear:cancel":
+            await q.edit_message_text("Очистка отменена. Карточки не изменены.")
+            return
+        if q.data != "clear:confirm":
+            return
+
+        await q.edit_message_text("Очищаю старые карточки и запускаю свежую проверку ленты…")
+        async with self.source_lock:
+            counts = self.store.clear_parsed_tenders()
+            self.store.audit(update.effective_user.id, "clear_parsed_tenders", counts)
+            bidzaar_names = set()
+            for name, source in (self.config("sources") or {}).items():
+                if source.get("kind") == "bidzaar_supplier":
+                    bidzaar_names.add(name)
+                    self.store.set_setting(f"source_cursor:{name}", format_bidzaar_time(now()))
+                    self.store.set_setting(f"source_next:{name}", None)
+
+        await self.poll_sources(context)
+        health = self.store.health_rows()
+        source_errors = [row for row in health
+                         if row.get("source") in bidzaar_names and row.get("error")]
+        result = (f"Готово. Удалено закупок: {counts.get('tenders', 0)}, "
+                  f"записей истории: {counts.get('history', 0)}. "
+                  f"Демо-карточки сохранены: {counts.get('demo', 0)}.\n")
+        if not bidzaar_names:
+            result += "Источник Bidzaar не настроен. Проверьте /health."
+        elif source_errors:
+            result += "Свежая проверка не прошла. Проверьте /health."
+        else:
+            result += "Лента Bidzaar проверена, дальше бот будет обновлять её автоматически."
+        await q.edit_message_text(result)
+
     async def callback(self, update, context):
         q = update.callback_query
         try:
@@ -826,10 +873,11 @@ def main():
         # feed scan cannot block /start and /list during startup.
 
     app = Application.builder().token(token).post_init(initial_sync).build()
-    commands = "start demo sample demopack list card changes duplicates history docs goods health skip status import set register vault doclink inbox accept fetch scan review price approve prepare ready submitted result".split()
+    commands = "start demo sample demopack list card changes duplicates history docs goods health skip status import set register vault doclink inbox accept fetch scan review price approve prepare ready submitted result clear".split()
     for cmd in commands:
         app.add_handler(CommandHandler(cmd, service.command))
     app.add_handler(CallbackQueryHandler(service.demo_callback, pattern=r"^demo:"))
+    app.add_handler(CallbackQueryHandler(service.clear_callback, pattern=r"^clear:"))
     app.add_handler(CallbackQueryHandler(service.callback, pattern=r"^(docs|goods|work|skip|link|view):\d+$"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, service.incoming))
     app.job_queue.run_repeating(service.poll_sources, interval=60, first=2)
