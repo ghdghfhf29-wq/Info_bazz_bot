@@ -35,6 +35,10 @@ def public_read_enabled():
     return os.environ.get("BOT_PUBLIC_READ_ONLY", "").strip().casefold() in {"1", "true", "yes", "on"}
 
 
+def open_access_enabled():
+    return os.environ.get("BOT_OPEN_ACCESS", "").strip().casefold() in {"1", "true", "yes", "on"}
+
+
 ROLES = {
     "admin": {"read", "work", "review", "approve", "sign", "admin"},
     "specialist": {"read", "work", "review"},
@@ -67,6 +71,10 @@ class Service:
         return filters_config
 
     def allowed(self, uid, permission):
+        if uid is None:
+            return False
+        if open_access_enabled():
+            return True
         role = (self.config("users") or {}).get(str(uid))
         return permission in ROLES.get(role, set())
 
@@ -196,7 +204,7 @@ class Service:
             if len(args) < minimum.get(cmd, 0):
                 await reply(f"Укажите параметры команды /{cmd}. Список команд /start")
                 return
-            if cmd == "start" and self.demo_cards() and not public_read_enabled():
+            if cmd == "start" and self.demo_cards() and not public_read_enabled() and not open_access_enabled():
                 await self.demo_menu(context.bot, uid)
                 return
             if cmd in ("start", "help") and public_read_enabled() and not self.allowed(uid, "work"):
@@ -206,7 +214,9 @@ class Service:
                             "/demo — демонстрационные карточки, они помечены ДЕМО")
                 return
             if cmd in ("start", "help"):
-                await reply("Тендеры\n/list — подходящие закупки\n/list all — последние закупки без фильтра\n"
+                notice = ("⚠️ Открытый режим: все пользователи личного чата могут просматривать и менять данные и настройки.\n\n"
+                          if open_access_enabled() else "")
+                await reply(notice + "Тендеры\n/list — подходящие закупки\n/list all — последние закупки без фильтра\n"
                             "/card ID — карточка\n/goods ID — все позиции закупки\n/docs ID — документы\n"
                             "/skip ID причина — пропустить\n/status ID статус — изменить статус\n/health — источники\n"
                             "/fetch ID — скачать доступные вложения\n/scan ID — извлечь требования\n/review ID — загрузить проверку из хранилища\n"
