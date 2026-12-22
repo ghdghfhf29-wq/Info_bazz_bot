@@ -8,5 +8,5 @@ RUN pip install --no-cache-dir . \
     && useradd --create-home bot \
     && mkdir -p /app/data \
     && chown bot:bot /app/data
-USER bot
-CMD ["python", "-m", "tenderbot.railway_start"]
+USER root
+CMD ["sh", "-c", "chown bot:bot /app/data && exec su -s /bin/sh bot -c 'python -m tenderbot.railway_start'"]
