@@ -57,27 +57,21 @@ def format_bidzaar_time(value):
 
 
 def bidzaar_rows(payload):
-    """Accept both the documented JSON array and common API response wrappers."""
+    """Read the documented array shape and known response wrappers only."""
     if isinstance(payload, list):
-        if any(not isinstance(row, dict) for row in payload):
-            raise ValueError("Некорректная запись в ленте Bidzaar")
-        return payload
+        rows = [row for row in payload if isinstance(row, dict)]
+        if len(rows) != len(payload):
+            log.warning("Bidzaar: пропущено записей с неверным типом: %d", len(payload) - len(rows))
+        return rows
     if isinstance(payload, dict):
         preferred = ("items", "data", "results", "result", "procedures", "purchases", "value", "records", "content")
         for key in preferred:
-            if key in payload and isinstance(payload[key], (list, dict)):
+            value = payload.get(key)
+            if isinstance(value, (list, dict)):
                 try:
-                    return bidzaar_rows(payload[key])
+                    return bidzaar_rows(value)
                 except ValueError:
-                    pass
-        for value in payload.values():
-            if isinstance(value, list) and all(isinstance(row, dict) for row in value):
-                return value
-        for value in payload.values():
-            if isinstance(value, dict):
-                rows = bidzaar_rows(value)
-                if rows is not None:
-                    return rows
+                    continue
         if not payload:
             return []
         raise ValueError("Ответ Bidzaar — JSON-объект, ключи: " + ",".join(map(str, payload.keys()))[:120])
@@ -85,7 +79,7 @@ def bidzaar_rows(payload):
 
 
 def bidzaar_record(row):
-    link = https_url(str(row.get("link") or ""), ["bidzaar.com", "www.bidzaar.com"])
+    link = https_url(str(row.get("link") or row.get("url") or ""), ["bidzaar.com", "www.bidzaar.com"])
     number = str(row.get("number") or "").strip()
     if not number:
         number = urlparse(link).path.rstrip("/").rsplit("/", 1)[-1]
@@ -97,7 +91,10 @@ def bidzaar_record(row):
     else:
         candidates = []
     if not candidates:
-        candidates = [{"url": item} for item in (row.get("fileUrls") or [])]
+        file_urls = row.get("fileUrls") or []
+        if isinstance(file_urls, str):
+            file_urls = [file_urls]
+        candidates = [{"url": item} for item in file_urls if item]
     for item in candidates:
         if isinstance(item, str):
             item = {"url": item}
@@ -124,7 +121,7 @@ def bidzaar_record(row):
         goods_summary += f"; и ещё {len(goods_names) - 5} позиций"
     if len(goods_summary) > 500:
         goods_summary = goods_summary[:497].rstrip() + "…"
-    title = str(row.get("name") or row.get("description") or f"Закупка Bidzaar {number}")
+    title = str(row.get("name") or row.get("description") or f"Закупка Bidzaar {number}").strip()
     publisher = row.get("publisherName") or row.get("legalName")
     region = ", ".join(str(address) for address in addresses if address)
     work_type = ", ".join(str(tag) for tag in tags if tag)
@@ -188,16 +185,29 @@ async def bidzaar_supplier(cfg):
             rows = bidzaar_rows(response.json())
             if not rows:
                 return records
-            records.extend(bidzaar_record(row) for row in rows)
+            malformed = 0
+            for row in rows:
+                try:
+                    records.append(bidzaar_record(row))
+                except (ValueError, TypeError, AttributeError):
+                    malformed += 1
+            if malformed:
+                log.warning("Bidzaar: пропущено некорректных карточек на странице: %d", malformed)
             if (page_number + 1) % 10 == 0:
-                log.info("Bidzaar: загружено страниц %d, записей %d", page_number + 1, len(records))
+                log.info("Bidzaar: загружено страниц %d, корректных записей %d", page_number + 1, len(records))
             if len(rows) < page_size:
                 return records
-            last_modified = rows[-1].get("lastModified")
-            if not last_modified:
-                raise ValueError("В ответе Bidzaar нет lastModified для продолжения выдачи")
-            # Bidzaar's documented continuation cursor advances by one second.
-            next_cursor = max(cursor, parse_bidzaar_time(last_modified)) + timedelta(seconds=1)
+            modified_dates = []
+            for row in rows:
+                try:
+                    if row.get("lastModified"):
+                        modified_dates.append(parse_bidzaar_time(row["lastModified"]))
+                except (TypeError, ValueError):
+                    continue
+            if not modified_dates:
+                raise ValueError("В ответе Bidzaar нет корректного lastModified для продолжения выдачи")
+            # Advance from the newest timestamp in the page, even if records are unordered.
+            next_cursor = max(cursor, max(modified_dates)) + timedelta(seconds=1)
             cursor_key = format_bidzaar_time(next_cursor)
             if cursor_key in seen_cursors:
                 raise ValueError("Bidzaar повторил курсор lastModified")
