@@ -76,6 +76,9 @@ def card_text(t):
         lines.append(f"• {c.get('text', '')}: {c['status']} · {c.get('source', 'не указано')}")
     if ev.get("chance"):
         lines.append("Шансы: " + ev["chance"]["level"])
+        lines.extend("• " + reason for reason in ev["chance"].get("reasons", []))
+    for term in ev.get("terms", []):
+        lines.append(f"Условия · {term['field']}: {term['value']} · {term.get('source') or 'не указано'} · нужна проверка")
     if ev.get("risks"):
         for party, label in (("customer", "Заказчик"), ("organizer", "Организатор")):
             facts = ev["risks"].get(party, [])
@@ -212,10 +215,22 @@ def assess_card(card, company):
             status = "подтверждено" if str(value).casefold() in {str(x).casefold() for x in allowed} else "есть несоответствие"
         criteria.append({"text": label, "mandatory": True, "status": status,
                          "source": card.get("url"), "evidence": f"{field}: {value}; настройки компании: {allowed}"})
-    criteria.append({"text": "Допуски, оборудование, персонал, опыт и сроки",
-                     "mandatory": True, "status": "не подтверждено",
-                     "source": card.get("url"), "evidence": ""})
-    return evaluate(criteria)
+    deadline = parse_time(card.get("deadline"))
+    criteria.append({"text": "Срок подачи", "mandatory": True,
+                     "status": ("подтверждено" if deadline > now() else "есть несоответствие")
+                               if deadline else "не подтверждено",
+                     "source": card.get("url"), "evidence": str(card.get("deadline") or "")})
+    for label in ("Допуски и аккредитации", "Оборудование", "Персонал", "Опыт",
+                  "Срок выполнения работ"):
+        criteria.append({"text": label, "mandatory": True, "status": "не подтверждено",
+                         "source": card.get("url"), "evidence": ""})
+    result = evaluate(criteria)
+    result["risks"] = risk_report(card.get("risk_facts") or [])
+    result["chance"] = historical_chance(criteria, [], None, None, None)
+    result["terms"] = [{"field": key, "value": card[key], "source": card.get("url"), "review": True}
+                       for key in ("payment", "security", "penalties", "acceptance", "logistics")
+                       if card.get(key)]
+    return result
 
 
 def risk_report(facts):

@@ -16,18 +16,27 @@ from .workflow import (card_text, set_price, approve_price, save_requirements, r
 log = logging.getLogger("tenderbot")
 PUBLIC_READ_COMMANDS = {"start", "help", "list", "card", "docs", "goods", "link", "view", "demo", "sample"}
 DEFAULT_LIVE_KEYWORDS = [
-    "инженерно-геологические изыскания",
-    "геологическ изыскан",
-    "геодезическ изыскан",
+    "инженерно-геологическ",
+    "инженерно геологическ",
+    "геодезических изысканий",
+    "геодезические изыскания",
     "инженерные изыскания",
+    "инженерных изысканий",
     "обследование зданий",
+    "обследования зданий",
     "обследование сооружений",
+    "обследования сооружений",
     "обследование конструкций",
+    "обследования конструкций",
     "обследование энергетических объектов",
+    "обследования энергетических объектов",
     "техническое обследование",
     "испытания грунтов",
+    "испытаний грунтов",
     "лабораторные испытания",
+    "лабораторных испытаний",
     "неразрушающий контроль",
+    "неразрушающего контроля",
 ]
 
 
@@ -127,6 +136,51 @@ class Service:
         if demo:
             rows.append([InlineKeyboardButton("Шаги заявки", callback_data=f"demo:flow:{tid}")])
         return InlineKeyboardMarkup(rows)
+
+    def ensure_request(self, tid):
+        """Create a working request without replacing an existing company file."""
+        path = within(self.vault.root, f"requests/{tid}.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        template = {"criteria": [], "requirements": [], "costs": {
+            "работы": None, "логистика": None, "финансирование": None, "накладные": None},
+            "offer": None, "offer_vat": None, "cost_vat": None, "forms": [],
+            "values": {}, "document_ids": [], "risk_facts": [], "scope": None, "entity": None}
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(template, f, ensure_ascii=False, indent=2)
+        except FileExistsError:
+            pass
+        return path
+
+    async def request_steps(self, bot, uid, tid):
+        rows = [[InlineKeyboardButton(label, callback_data=f"flow:{cmd}:{tid}")]
+                for cmd, label in (("fetch", "1 · Скачать доступные документы"),
+                                   ("scan", "2 · Извлечь требования"),
+                                   ("review", "3 · Проверить требования"),
+                                   ("price", "4 · Рассчитать цену"),
+                                   ("approve", "5 · Утвердить цену"),
+                                   ("prepare", "6 · Собрать комплект"),
+                                   ("ready", "7 · Подтвердить комплект"))]
+        await bot.send_message(uid, f"Заявка #{tid}\nДанные для проверки и расчёта находятся в requests/{tid}.json корпоративного хранилища. "
+                               "Заполните их перед соответствующим шагом.", reply_markup=InlineKeyboardMarkup(rows))
+
+    async def flow_callback(self, update, context):
+        q = update.callback_query
+        try:
+            _, cmd, raw = q.data.split(":")
+            tid = int(raw)
+            permissions = {"fetch": "review", "scan": "review", "review": "review", "price": "review",
+                           "approve": "approve", "prepare": "review", "ready": "approve"}
+            if cmd not in permissions or not await self.authorize(update, permissions[cmd], cmd):
+                return
+            await q.answer()
+            if self.store.tender(tid)["data"].get("demo"):
+                raise ValueError("Для демо используйте меню демо")
+            await self.command(update, context, command_override=cmd, args_override=[str(tid)])
+        except (ValueError, KeyError, TypeError) as exc:
+            if update.effective_user:
+                await context.bot.send_message(update.effective_user.id, "Не удалось выполнить шаг. " + str(exc)[:250])
 
     def demo_cards(self):
         return [r for r in self.store.list_tenders(1000) if json.loads(r["data"]).get("demo")]
@@ -374,6 +428,8 @@ class Service:
                 if status not in ("В работе", "Нужны данные", "На согласовании"):
                     raise ValueError("Доступны В работе, Нужны данные, На согласовании")
                 self.store.transition(tid, status, uid)
+                if status == "В работе" and not t["data"].get("demo"):
+                    self.ensure_request(tid)
                 await reply(status)
             elif cmd == "fetch":
                 hosts = (self.config("company") or {}).get("attachment_hosts", [])
@@ -389,7 +445,7 @@ class Service:
                 downloaded = [f["path"] for f in self.store.setting(f"files:{tid}", []) if "path" in f]
                 for file in spec.get("source_files", downloaded):
                     try:
-                        candidates.extend(requirement_candidates(self.vault.input_path(file, ("originals", "incoming")), ocr=spec.get("ocr", False)))
+                        candidates.extend(requirement_candidates(self.vault.input_path(file, ("originals", "incoming")), ocr=spec.get("ocr", True)))
                     except Exception as exc:
                         candidates.append({"file": file, "error": type(exc).__name__, "review": True})
                 target = within(self.vault.root, f"requests/{tid}-candidates.json")
@@ -420,7 +476,13 @@ class Service:
                         [InlineKeyboardButton("Рассчитать цену", callback_data=f"demo:run:price:{tid}")],
                         [InlineKeyboardButton("Шаги заявки", callback_data=f"demo:flow:{tid}")]]))
                 else:
-                    await reply(result["recommendation"])
+                    lines = [result["recommendation"]]
+                    lines.extend(f"• {c.get('text', 'Требование')} · {c['status']} · "
+                                 f"{c.get('source') or 'источник не указан'} · {c.get('evidence') or 'нужна проверка'}"
+                                 for c in result["criteria"])
+                    lines.append("Шансы · " + result["chance"]["level"])
+                    lines.extend(result["chance"]["reasons"])
+                    await self.send_text(context.bot, uid, "\n".join(lines))
             elif cmd == "price":
                 spec = self.spec(tid)
                 result = set_price(self.store, tid, spec["costs"], spec.get("margin", self.config("company")["margin"]), spec["offer"], uid,
@@ -697,7 +759,11 @@ class Service:
                 await self.send_card(context.bot, uid, tid)
             elif action == "work":
                 self.store.transition(tid, "В работе", uid)
-                await context.bot.send_message(uid, f"Тендер #{tid} в работе. Документы и требования подготовьте через /scan {tid}")
+                if t["data"].get("demo"):
+                    await self.demo_flow(context.bot, uid, tid)
+                else:
+                    self.ensure_request(tid)
+                    await self.request_steps(context.bot, uid, tid)
             elif action == "skip":
                 await context.bot.send_message(uid, f"Укажите причину командой /skip {tid} причина")
             elif action == "docs":
@@ -749,6 +815,11 @@ class Service:
         if self.lock.locked():
             return
         async with self.lock:
+            from .backup import daily_backup
+            try:
+                await asyncio.to_thread(daily_backup, self.store.path)
+            except Exception as exc:
+                log.warning("Ошибка резервной копии: %s", type(exc).__name__)
             bot = context.bot
             async def admins(message):
                 for uid, role in (self.config("users") or {}).items():
@@ -883,6 +954,7 @@ def main():
         app.add_handler(CommandHandler(cmd, service.command))
     app.add_handler(CallbackQueryHandler(service.demo_callback, pattern=r"^demo:"))
     app.add_handler(CallbackQueryHandler(service.clear_callback, pattern=r"^clear:"))
+    app.add_handler(CallbackQueryHandler(service.flow_callback, pattern=r"^flow:(fetch|scan|review|price|approve|prepare|ready):\d+$"))
     app.add_handler(CallbackQueryHandler(service.callback, pattern=r"^(docs|goods|work|skip|link|view):\d+$"))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, service.incoming))
     app.job_queue.run_repeating(service.poll_sources, interval=60, first=2)

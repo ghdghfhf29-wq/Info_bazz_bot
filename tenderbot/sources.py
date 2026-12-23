@@ -145,6 +145,11 @@ def bidzaar_record(row):
         "publish_date": row.get("publishDate"),
         "last_modified": row.get("lastModified"),
         "source_status": row.get("status"),
+        "vat": row.get("vat"),
+        "payment": row.get("paymentTerms"),
+        "security": row.get("security"),
+        "work_period": row.get("workPeriod"),
+        "status": "Отменён" if str(row.get("status") or "").casefold() in {"cancelled", "canceled"} else None,
         "type_of_change": row.get("typeOfChange"),
         "attachments": attachments,
     }
@@ -297,11 +302,17 @@ async def check_source(store, name, cfg, notify_admin=None, company=None, vault=
                 source_cfg = dict(cfg, from_date=cursor)
         records = await collect(source_cfg)
         skipped = 0
+        live_filtered = cfg.get("kind") == "bidzaar_supplier" and filters is not None
+        known = store.source_identities(name) if live_filtered else set()
         for record in records:
-            if cfg.get("kind") == "bidzaar_supplier" and filters is not None and not matches(record, filters):
+            identity = (str(record.get("procedure") or "").strip(), str(record.get("lot") or "0"))
+            # Existing cards must receive changes and cancellations even when
+            # their new version no longer matches the discovery filters.
+            if live_filtered and identity not in known and not matches(record, filters):
                 skipped += 1
                 continue
             tid, changed = store.ingest(name, record)
+            known.add(identity)
             if changed and company is not None:
                 from .workflow import assess_card
                 assessment = assess_card(record, company)

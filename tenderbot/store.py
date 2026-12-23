@@ -17,6 +17,7 @@ class Store:
             db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS id_sequences(name TEXT PRIMARY KEY, value INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS tenders(id INTEGER PRIMARY KEY, common_id TEXT UNIQUE,
                 data TEXT NOT NULL, digest TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
                 status TEXT NOT NULL DEFAULT 'Новый', owner INTEGER, reason TEXT,
@@ -54,6 +55,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY, actor INTEGER, text TEXT, url TEXT,
                 created TEXT, imported INTEGER DEFAULT 0);
             """)
+            db.execute("INSERT INTO id_sequences(name,value) SELECT 'tenders',COALESCE(MAX(id),0) FROM tenders "
+                       "WHERE true ON CONFLICT(name) DO UPDATE SET value=MAX(value,excluded.value)")
             columns = {row["name"] for row in db.execute("PRAGMA table_info(tenders)")}
             if "archived" not in columns:
                 db.execute("ALTER TABLE tenders ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
@@ -126,8 +129,9 @@ class Store:
                            if field != "source_records" and prior.get(field) != card.get(field)]
                 kind = "Отмена" if str(card.get("status", "")).casefold() in ("отменён", "отменен", "отменена", "cancelled") else "Изменение"
             else:
-                cur = db.execute("INSERT INTO tenders(common_id,data,digest) VALUES (?,?,?)", (common, dump(merged), digest))
-                tid, version, kind = cur.lastrowid, 1, "Новый"
+                tid = db.execute("UPDATE id_sequences SET value=value+1 WHERE name='tenders' RETURNING value").fetchone()[0]
+                db.execute("INSERT INTO tenders(id,common_id,data,digest) VALUES (?,?,?,?)", (tid, common, dump(merged), digest))
+                version, kind = 1, "Новый"
                 title_key = str(card["title"]).strip().casefold()
                 title_matches = db.execute(
                     "SELECT id FROM tenders WHERE id<>? AND casefold_text(json_extract(data, '$.title'))=?",
@@ -148,6 +152,11 @@ class Store:
             db.execute("INSERT OR IGNORE INTO events(tender_id,kind,version,payload,created) VALUES (?,?,?,?,?)",
                        (tid, kind, version, dump({"source": source, "changed_fields": changes if tid and version > 1 else []}), now().isoformat()))
             return tid, True
+
+    def source_identities(self, source):
+        with self.db() as db:
+            return {(row["procedure"], row["lot"]) for row in db.execute(
+                "SELECT procedure,lot FROM identities WHERE source=?", (source,))}
 
     def tender(self, tid):
         with self.db() as db:

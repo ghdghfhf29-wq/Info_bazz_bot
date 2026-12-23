@@ -104,9 +104,13 @@ def replace_paragraph(paragraph, values):
                 pos = b
 
 
-def fill_form(src, dest, values):
+def fill_form(src, dest, values, fields=None):
     src, dest = Path(src), Path(dest)
     missing = set()
+    values = {key: value for key, value in values.items() if value is not None}
+    fields = fields or {}
+    if not isinstance(fields, dict):
+        raise ValueError("Карта полей формы должна быть объектом")
     found = False
     pattern = re.compile(r"\{\{([^{}]+)\}\}")
     if src.suffix.lower() == ".docx":
@@ -123,6 +127,34 @@ def fill_form(src, dest, values):
             found = found or bool(pattern.search(p.text))
             missing.update(k for k in pattern.findall(p.text) if k not in values)
             replace_paragraph(p, values)
+        for locator, key in fields.items():
+            if key not in values or values[key] is None:
+                missing.add(str(key))
+                continue
+            try:
+                parts = locator.split(":")
+                if parts[0] == "paragraph" and len(parts) == 2:
+                    index = int(parts[1])
+                    if index < 1:
+                        raise ValueError()
+                    target = doc.paragraphs[index - 1]
+                elif parts[0] == "table" and len(parts) == 4:
+                    ti, ri, ci = (int(n) for n in parts[1:])
+                    if min(ti, ri, ci) < 1:
+                        raise ValueError()
+                    target = doc.tables[ti - 1].rows[ri - 1].cells[ci - 1].paragraphs[0]
+                else:
+                    raise ValueError()
+                # Preserve paragraph formatting and any remaining runs.
+                if target.runs:
+                    target.runs[0].text = str(values[key])
+                    for run in target.runs[1:]:
+                        run.text = ""
+                else:
+                    target.add_run(str(values[key]))
+                found = True
+            except (ValueError, IndexError, TypeError):
+                missing.add(f"Проверьте поле {locator}")
         doc.save(dest)
     elif src.suffix.lower() == ".xlsx":
         book = load_workbook(src)
@@ -139,6 +171,21 @@ def fill_form(src, dest, values):
                     else:
                         text = pattern.sub(lambda m: str(values.get(m.group(1), m.group(0))), cell.value)
                         cell.value = "'" + text if text.startswith("=") else text
+        for locator, key in fields.items():
+            if key not in values or values[key] is None:
+                missing.add(str(key))
+                continue
+            try:
+                sheet, coordinate = locator.rsplit("!", 1)
+                cell = book[sheet][coordinate]
+                if not hasattr(cell, "value") or cell.data_type == "f":
+                    raise ValueError()
+                cell.value = values[key]
+                if isinstance(values[key], str) and values[key].startswith("="):
+                    cell.data_type = "s"
+                found = True
+            except (ValueError, KeyError, TypeError, AttributeError):
+                missing.add(f"Проверьте поле {locator}")
         book.save(dest)
         book.close()
     else:
@@ -243,10 +290,14 @@ class Vault:
             dest = folder / f"source-{i+1}-{safe_name(src.name)}"
             shutil.copy2(src, dest)
             inventory.append({"source": rel, "file": dest.name})
-        for i, rel in enumerate(form_paths):
+        form_inputs = []
+        for i, form in enumerate(form_paths):
+            rel = form["path"] if isinstance(form, dict) else form
+            fields = form.get("fields", {}) if isinstance(form, dict) else {}
+            form_inputs.append(rel)
             src = self.input_path(rel, ("forms", "incoming"))
             dest = folder / f"form-{i+1}-{safe_name(src.name)}"
-            missing.extend(fill_form(src, dest, values))
+            missing.extend(fill_form(src, dest, values, fields))
             inventory.append(dest.name)
         docs = {d["id"]: d for d in self.documents()}
         for docid in doc_ids:
@@ -296,7 +347,7 @@ class Vault:
         archive_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
         from .core import canonical_hash
         inputs = {}
-        for rel in list(form_paths) + list(source_files):
+        for rel in form_inputs + list(source_files):
             path = within(self.root, rel)
             if path.is_file():
                 inputs[str(rel)] = hashlib.sha256(path.read_bytes()).hexdigest()
