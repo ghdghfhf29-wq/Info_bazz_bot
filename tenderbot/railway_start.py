@@ -58,7 +58,7 @@ def main():
         serve()
         return
     if selected in ("telegram-demo", "telegram-live"):
-        from .demo_telegram import configure_runtime, parse_admin_ids, prepare_directory, prepare_live_directory, write_json
+        from .demo_telegram import configure_runtime, parse_admin_ids, prepare_directory, prepare_live_directory, write_json, live_sources
         admin_ids = parse_admin_ids(os.environ["TELEGRAM_ADMIN_ID"])
         base = Path(os.environ.get("BOT_DATA_DIR", "/app/data")).resolve()
         if selected == "telegram-live":
@@ -83,8 +83,7 @@ def main():
             from .store import Store
             runtime_store = Store(os.environ["BOT_DB"])
             stored_sources = runtime_store.setting("config:sources", {})
-            merged_sources = dict(stored_sources) if isinstance(stored_sources, dict) else {}
-            merged_sources.update(cfg.get("sources", {}))
+            merged_sources = live_sources(cfg.get("sources", {}), stored_sources)
             runtime_store.set_setting("config:sources", merged_sources)
             active = [f"{name}:{source.get('kind')}" for name, source in merged_sources.items()
                       if source.get("enabled")]

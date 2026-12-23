@@ -872,7 +872,12 @@ def main():
         # The repeating job starts after the bot begins polling, so a long initial
         # feed scan cannot block /start and /list during startup.
 
+    async def on_error(update, context):
+        # Exception messages can contain Telegram tokens or source URLs.
+        log.warning("Ошибка обработки Telegram: %s", type(context.error).__name__)
+
     app = Application.builder().token(token).post_init(initial_sync).build()
+    app.add_error_handler(on_error)
     commands = "start demo sample demopack list card changes duplicates history docs goods health skip status import set register vault doclink inbox accept fetch scan review price approve prepare ready submitted result clear".split()
     for cmd in commands:
         app.add_handler(CommandHandler(cmd, service.command))

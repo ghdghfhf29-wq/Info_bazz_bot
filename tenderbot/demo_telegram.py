@@ -55,6 +55,15 @@ def configure_runtime(cfg, admin_ids=None):
     return cfg
 
 
+def live_sources(defaults, saved):
+    """Keep user settings while preventing synthetic feeds from polling in live mode."""
+    sources = dict(defaults or {})
+    if isinstance(saved, dict):
+        sources.update(saved)
+    return {name: ({**source, "enabled": False} if source.get("kind") == "demo" else source)
+            for name, source in sources.items()}
+
+
 def prepare_directory(directory, user_id):
     root = Path(directory).resolve()
     user_ids = parse_admin_ids(user_id)

@@ -174,7 +174,7 @@ async def bidzaar_supplier(cfg):
 
     retained = [(key, value) for key, value in query
                 if key.casefold() not in {"fromdate", "pagesize", "pagenumber"}]
-    records, seen_cursors = [], set()
+    records, seen_cursors, seen_records = [], set(), set()
     async with httpx.AsyncClient(timeout=45, follow_redirects=False) as client:
         for page_number in range(max_pages):
             params = retained + [("PageSize", str(page_size)), ("FromDate", format_bidzaar_time(cursor))]
@@ -188,7 +188,11 @@ async def bidzaar_supplier(cfg):
             malformed = 0
             for row in rows:
                 try:
-                    records.append(bidzaar_record(row))
+                    record = bidzaar_record(row)
+                    identity = (record["url"], str(record.get("last_modified") or ""))
+                    if identity not in seen_records:
+                        seen_records.add(identity)
+                        records.append(record)
                 except (ValueError, TypeError, AttributeError):
                     malformed += 1
             if malformed:
@@ -206,11 +210,15 @@ async def bidzaar_supplier(cfg):
                     continue
             if not modified_dates:
                 raise ValueError("В ответе Bidzaar нет корректного lastModified для продолжения выдачи")
-            # Advance from the newest timestamp in the page, even if records are unordered.
-            next_cursor = max(cursor, max(modified_dates)) + timedelta(seconds=1)
+            # Overlap the last second so fractional timestamps at the page boundary
+            # are not skipped by the seconds-only FromDate parameter.
+            newest = max(modified_dates)
+            next_cursor = newest.replace(microsecond=0)
+            if newest.microsecond == 0:
+                next_cursor -= timedelta(seconds=1)
             cursor_key = format_bidzaar_time(next_cursor)
-            if cursor_key in seen_cursors:
-                raise ValueError("Bidzaar повторил курсор lastModified")
+            if next_cursor <= cursor or cursor_key in seen_cursors:
+                raise ValueError("Bidzaar не продвигает курсор lastModified; страница слишком плотная")
             seen_cursors.add(cursor_key)
             cursor = next_cursor
     log.warning("Bidzaar: лимит страниц %d, в этой порции %d записей; продолжение будет при следующей синхронизации",
@@ -312,7 +320,11 @@ async def check_source(store, name, cfg, notify_admin=None, company=None, vault=
             modified = [parse_bidzaar_time(record["last_modified"]) for record in records
                         if record.get("last_modified")]
             if modified:
-                store.set_setting(cursor_key, format_bidzaar_time(max(modified) + timedelta(seconds=1)))
+                newest = max(modified)
+                overlap = newest.replace(microsecond=0)
+                if newest.microsecond == 0:
+                    overlap -= timedelta(seconds=1)
+                store.set_setting(cursor_key, format_bidzaar_time(overlap))
             if filters is not None:
                 cleanup = store.archive_irrelevant_tenders(name, filters)
                 if cleanup["archived"] or cleanup["restored"]:
@@ -328,8 +340,7 @@ async def check_source(store, name, cfg, notify_admin=None, company=None, vault=
     except Exception as exc:
         # Error types are safe to log. URLs and response bodies may contain secrets.
         error = type(exc).__name__
-        detail = re.sub(r"https?://\S+", "<url>", str(exc)).replace("\n", " ")[:120]
-        log.warning("Источник %s не обновлён: %s (%s)", name, error, detail)
+        log.warning("Источник %s не обновлён: %s", name, error)
         store.health(name, error)
         row = next(r for r in store.health_rows() if r["source"] == name)
         if row["failures"] == 3 and notify_admin:
